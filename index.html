@@ -21,10 +21,84 @@
     height: 99vh;
     object-fit: contain;
   }
+  /* Touch controls - only visible on touch devices */
+  #touch-controls {
+    display: none;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    pointer-events: none;
+    padding: 10px;
+  }
+  @media (pointer: coarse) {
+    #touch-controls { display: flex; justify-content: space-between; align-items: flex-end; }
+    canvas { height: 65vh; width: 99vw; }
+  }
+  .touch-dpad {
+    pointer-events: auto;
+    display: grid;
+    grid-template-columns: 60px 60px 60px;
+    grid-template-rows: 60px 60px 60px;
+    gap: 4px;
+    margin-left: 10px;
+  }
+  .touch-btn {
+    pointer-events: auto;
+    background: rgba(255,255,255,0.25);
+    border: 2px solid rgba(255,255,255,0.5);
+    border-radius: 12px;
+    color: #fff;
+    font-size: 24px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  .touch-btn:active { background: rgba(255,255,255,0.5); }
+  .touch-jump {
+    pointer-events: auto;
+    width: 90px;
+    height: 90px;
+    background: rgba(255,200,0,0.35);
+    border: 2px solid rgba(255,200,0,0.6);
+    border-radius: 50%;
+    color: #fff;
+    font-size: 18px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    margin-right: 20px;
+    margin-bottom: 20px;
+  }
+  .touch-jump:active { background: rgba(255,200,0,0.6); }
+  .dpad-empty { pointer-events: none; }
 </style>
 </head>
 <body>
 <canvas id="game" width="1000" height="750"></canvas>
+<div id="touch-controls">
+  <div class="touch-dpad">
+    <div class="dpad-empty"></div>
+    <div class="touch-btn" data-key="ArrowUp">&#9650;</div>
+    <div class="dpad-empty"></div>
+    <div class="touch-btn" data-key="ArrowLeft">&#9664;</div>
+    <div class="dpad-empty"></div>
+    <div class="touch-btn" data-key="ArrowRight">&#9654;</div>
+    <div class="dpad-empty"></div>
+    <div class="touch-btn" data-key="ArrowDown">&#9660;</div>
+    <div class="dpad-empty"></div>
+  </div>
+  <div class="touch-jump" data-key="Space">JUMP</div>
+</div>
 <script>
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -48,17 +122,41 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
+// Touch controls (setup after music is defined)
+function setupTouchControls() {
+  document.querySelectorAll('[data-key]').forEach(btn => {
+    const key = btn.getAttribute('data-key');
+    btn.addEventListener('touchstart', e => {
+      e.preventDefault();
+      keys[key] = true;
+      if (!musicStarted) { musicStarted = true; startMusic(0); }
+    }, {passive: false});
+    btn.addEventListener('touchend', e => {
+      e.preventDefault();
+      keys[key] = false;
+    }, {passive: false});
+    btn.addEventListener('touchcancel', e => {
+      keys[key] = false;
+    });
+  });
+}
+
 // ============================================================
-// MUSIC - Fun jungle chiptune using Web Audio API
+// MUSIC - 3 chiptune tracks using Web Audio API
 // ============================================================
 let audioCtx = null;
 let musicPlaying = false;
 let musicNodes = [];
 let musicInterval = null;
+let currentTrack = -1;
 
 function initAudio() {
-  if (audioCtx) return;
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
 }
 
 function playNote(freq, startTime, duration, type, vol) {
@@ -75,86 +173,128 @@ function playNote(freq, startTime, duration, type, vol) {
   musicNodes.push(osc);
 }
 
-function startMusic() {
-  if (musicPlaying) return;
+function addHiHat(t) {
+  const noise = audioCtx.createOscillator();
+  const nGain = audioCtx.createGain();
+  noise.type = 'square';
+  noise.frequency.value = 800 + Math.random() * 400;
+  nGain.gain.setValueAtTime(0.03, t);
+  nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  noise.connect(nGain);
+  nGain.connect(audioCtx.destination);
+  noise.start(t);
+  noise.stop(t + 0.05);
+  musicNodes.push(noise);
+}
+
+// Notes
+const C4=261.6, D4=293.7, E4=329.6, F4=349.2, G4=392, A4=440, B4=493.9;
+const C5=523.3, D5=587.3, E5=659.3, F5=698.5, G5=784;
+const C3=130.8, D3=146.8, E3=164.8, F3=174.6, G3=196, A3=220, B3=246.9;
+const Eb4=311.1, Bb3=233.1, Ab3=207.7, Bb4=466.2, Eb5=622.3;
+const Fs4=370, Cs4=277.2, Fs3=185, Cs3=138.6, B3x=246.9, Fs5=740, Cs5=554.4;
+
+function scheduleTrack1() {
+  // Happy bouncy tune - high energy, major key, fast
+  const bpm = 170; const beat = 60 / bpm;
+  const now = audioCtx.currentTime + 0.05;
+  const melody = [
+    C5, E5, G5, E5, C5, E5, G5, G5,
+    F5, E5, D5, C5, D5, E5, F5, E5,
+    G5, G5, E5, C5, D5, D5, E5, G5,
+    A4, C5, E5, C5, G4, C5, E5, C5,
+  ];
+  const bass = [
+    C3, C3, E3, E3, G3, G3, C3, C3,
+    F3, F3, G3, G3, C3, C3, G3, G3,
+    C3, C3, A3, A3, G3, G3, E3, E3,
+    F3, F3, G3, G3, C3, C3, C3, C3,
+  ];
+  for (let i = 0; i < melody.length; i++) {
+    const t = now + i * beat * 0.5;
+    playNote(melody[i], t, beat * 0.4, 'square', 0.09);
+    playNote(bass[i], t, beat * 0.45, 'triangle', 0.13);
+    if (i % 2 === 0) playNote(80, t, beat * 0.08, 'square', 0.12);
+    if (i % 2 === 1) addHiHat(t);
+  }
+  return melody.length * beat * 0.5;
+}
+
+function scheduleTrack2() {
+  // Spooky creepy tune - slow, minor key, echoey
+  const bpm = 100; const beat = 60 / bpm;
+  const now = audioCtx.currentTime + 0.05;
+  const melody = [
+    E4, 0, 0, B4, 0, 0, E4, D4,
+    C4, 0, B4, 0, A4, 0, 0, 0,
+    E4, 0, G4, 0, A4, B4, 0, A4,
+    G4, 0, E4, 0, D4, 0, E4, 0,
+  ];
+  const bass = [
+    A3, 0, A3, 0, E3, 0, E3, 0,
+    A3, 0, A3, 0, E3, 0, E3, 0,
+    C3, 0, C3, 0, D3, 0, D3, 0,
+    E3, 0, E3, 0, E3, 0, E3, 0,
+  ];
+  for (let i = 0; i < melody.length; i++) {
+    const t = now + i * beat * 0.5;
+    if (melody[i] > 0) playNote(melody[i], t, beat * 0.9, 'sine', 0.1);
+    if (bass[i] > 0) playNote(bass[i], t, beat * 0.8, 'triangle', 0.14);
+    if (i % 4 === 0) playNote(45, t, beat * 0.3, 'triangle', 0.1);
+  }
+  return melody.length * beat * 0.5;
+}
+
+function scheduleTrack3() {
+  // Intense rock - fast, driving, powerful
+  const bpm = 200; const beat = 60 / bpm;
+  const now = audioCtx.currentTime + 0.05;
+  const melody = [
+    E5, E5, D5, E5, G5, E5, D5, C5,
+    D5, E5, D5, C5, A4, C5, D5, E5,
+    G5, G5, E5, D5, E5, G5, A4, G5,
+    E5, D5, C5, D5, E5, G5, E5, E5,
+  ];
+  const bass = [
+    E3, E3, E3, E3, E3, E3, E3, E3,
+    A3, A3, A3, A3, A3, A3, A3, A3,
+    C3, C3, C3, C3, D3, D3, D3, D3,
+    E3, E3, E3, E3, E3, E3, E3, E3,
+  ];
+  for (let i = 0; i < melody.length; i++) {
+    const t = now + i * beat * 0.5;
+    playNote(melody[i], t, beat * 0.3, 'sawtooth', 0.07);
+    playNote(bass[i], t, beat * 0.45, 'square', 0.1);
+    playNote(60, t, beat * 0.06, 'square', 0.13);
+    if (i % 2 === 1) addHiHat(t);
+    if (i % 4 === 0) playNote(40, t, beat * 0.12, 'triangle', 0.15);
+  }
+  return melody.length * beat * 0.5;
+}
+
+function startMusic(track) {
+  if (track === undefined) track = 0;
+  stopMusic();
   initAudio();
   musicPlaying = true;
+  currentTrack = track;
 
-  // Jungle chiptune melody - catchy and fun!
-  const bpm = 160;
-  const beat = 60 / bpm;
+  const schedulers = [scheduleTrack1, scheduleTrack2, scheduleTrack3];
+  const scheduler = schedulers[track % 3];
 
-  // Notes (frequencies)
-  const C4=261.6, D4=293.7, E4=329.6, F4=349.2, G4=392, A4=440, B4=493.9;
-  const C5=523.3, D5=587.3, E5=659.3, F5=698.5, G5=784;
-  const C3=130.8, D3=146.8, E3=164.8, F3=174.6, G3=196, A3=220, B3=246.9;
-
-  function scheduleLoop() {
-    const now = audioCtx.currentTime + 0.05;
-
-    // Main melody - bouncy jungle tune
-    const melody = [
-      E4, G4, A4, G4, E4, G4, C5, B4,
-      A4, G4, E4, D4, E4, G4, A4, G4,
-      C5, D5, E5, D5, C5, A4, G4, A4,
-      G4, E4, D4, E4, G4, A4, G4, E4,
-    ];
-
-    // Bass line - groovy
-    const bass = [
-      C3, C3, G3, G3, A3, A3, E3, E3,
-      F3, F3, C3, C3, G3, G3, D3, D3,
-      C3, C3, G3, G3, A3, A3, E3, E3,
-      F3, F3, G3, G3, C3, C3, G3, G3,
-    ];
-
-    // Percussion rhythm (hi-hat style with noise)
-    for (let i = 0; i < melody.length; i++) {
-      const t = now + i * beat * 0.5;
-
-      // Melody (square wave for that chiptune feel)
-      playNote(melody[i], t, beat * 0.45, 'square', 0.08);
-
-      // Bass
-      playNote(bass[i], t, beat * 0.45, 'triangle', 0.12);
-
-      // Percussion - every other beat gets a "kick"
-      if (i % 2 === 0) {
-        playNote(60, t, beat * 0.1, 'square', 0.1);
-      }
-      // Off-beat hi-hat sound
-      if (i % 2 === 1) {
-        const noise = audioCtx.createOscillator();
-        const nGain = audioCtx.createGain();
-        noise.type = 'square';
-        noise.frequency.value = 800 + Math.random() * 400;
-        nGain.gain.setValueAtTime(0.03, t);
-        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
-        noise.connect(nGain);
-        nGain.connect(audioCtx.destination);
-        noise.start(t);
-        noise.stop(t + 0.05);
-        musicNodes.push(noise);
-      }
-    }
-
-    // Loop duration
-    return melody.length * beat * 0.5;
-  }
-
-  const loopLen = scheduleLoop();
+  const loopLen = scheduler();
   musicInterval = setInterval(() => {
-    // Clean up old nodes
     musicNodes = musicNodes.filter(n => {
       try { n.disconnect(); } catch(e) {}
       return false;
     });
-    scheduleLoop();
+    scheduler();
   }, loopLen * 1000 - 100);
 }
 
 function stopMusic() {
   musicPlaying = false;
+  currentTrack = -1;
   if (musicInterval) { clearInterval(musicInterval); musicInterval = null; }
   musicNodes.forEach(n => { try { n.stop(); n.disconnect(); } catch(e) {} });
   musicNodes = [];
@@ -162,12 +302,13 @@ function stopMusic() {
 
 // Start music on first user interaction
 let musicStarted = false;
-document.addEventListener('keydown', function startMusicOnce() {
+document.addEventListener('keydown', function() {
   if (!musicStarted) {
     musicStarted = true;
-    startMusic();
+    startMusic(0);
   }
-}, { once: false });
+});
+setupTouchControls();
 
 // ============================================================
 // GIBBON CHARACTER
@@ -181,7 +322,7 @@ const gibbon = {
   walkFrame: 0,
   armAngle: 0,
   speed: 3.5,
-  jumpPower: -13,
+  jumpPower: -16,
   gravity: 0.45,
   // Vine swinging
   onVine: false,
@@ -453,17 +594,17 @@ const levels = [
       {x:0, y:520, w:250, h:25},
       {x:300, y:480, w:150, h:22},
       {x:500, y:450, w:150, h:22},
-      // first vine gap - not too far
-      {x:1000, y:420, w:150, h:22},
-      {x:1250, y:400, w:150, h:22},
-      {x:1500, y:380, w:150, h:22},
-      {x:1700, y:380, w:200, h:25},
+      // vine gap - 200px to vine, vine to platform 200px
+      {x:850, y:420, w:150, h:22},
+      {x:1100, y:400, w:150, h:22},
+      {x:1350, y:380, w:150, h:22},
+      {x:1600, y:380, w:200, h:25},
     ],
     bananas: [
-      {x:350, y:440}, {x:1050, y:380}, {x:1550, y:340},
+      {x:350, y:440}, {x:900, y:380}, {x:1400, y:340},
     ],
     vines: [
-      {x:750, topY:200, length:230},
+      {x:700, topY:100, length:340},
     ],
     trees: [
       {x:100,y:520,h:150}, {x:1050,y:420,h:130},
@@ -506,39 +647,36 @@ const levels = [
     ],
   }),
 
-  // Level 5: Medium platforming - multiple vines needed
+  // Level 5: Vine practice - gaps under 200px, vines between platforms
+  // Max jump distance ~250px (speed 3.5 * ~71 frames air time)
   createPlatformLevel({
     name: "Level 5",
-    startX: 60, startY: 450,
-    exitX: 3800, exitY: 200,
-    worldWidth: 4000,
+    startX: 60, startY: 420,
+    exitX: 2200, exitY: 380,
+    worldWidth: 2400,
     platforms: [
-      {x:0, y:540, w:180, h:25},
-      // vine gap
-      {x:700, y:420, w:100, h:20},
-      // vine gap
-      {x:1400, y:350, w:100, h:20},
-      // vine gap
-      {x:2100, y:300, w:100, h:20},
-      // vine gap
-      {x:2800, y:260, w:100, h:20},
-      // vine gap
-      {x:3500, y:230, w:100, h:20},
-      {x:3700, y:250, w:200, h:22},
+      {x:0, y:500, w:200, h:25},       // start
+      {x:380, y:480, w:150, h:22},      // 180px gap - jumpable
+      {x:710, y:460, w:150, h:22},      // 180px gap - jumpable
+      {x:1040, y:440, w:150, h:22},     // 180px gap - jumpable
+      {x:1370, y:420, w:150, h:22},     // 180px gap - jumpable
+      {x:1700, y:400, w:150, h:22},     // 180px gap - jumpable
+      {x:2050, y:400, w:250, h:25},     // 200px gap - jumpable, exit
     ],
     bananas: [
-      {x:730, y:380}, {x:2130, y:260}, {x:3530, y:190},
+      {x:450, y:440}, {x:1100, y:400}, {x:1770, y:360},
     ],
     vines: [
-      {x:350, topY:250, length:200},
-      {x:1050, topY:150, length:200},
-      {x:1750, topY:80, length:190},
-      {x:2450, topY:30, length:190},
-      {x:3150, topY:10, length:180},
+      // Vines hang between platforms for optional use
+      {x:290, topY:100, length:360},
+      {x:550, topY:80, length:360},
+      {x:880, topY:60, length:360},
+      {x:1210, topY:50, length:350},
+      {x:1540, topY:40, length:340},
     ],
     trees: [
-      {x:50,y:540,h:150}, {x:730,y:420,h:120},
-      {x:3760,y:250,h:130},
+      {x:80,y:500,h:150}, {x:1100,y:440,h:120},
+      {x:2150,y:400,h:130},
     ],
   }),
 
@@ -1141,6 +1279,17 @@ function loadLevel(index) {
   const def = levels[index];
   // Deep copy
   level = JSON.parse(JSON.stringify(def));
+
+  // Switch music track based on level
+  // Track 0: bouncy jungle (levels 1-7)
+  // Track 1: mysterious groove (levels 8-14)
+  // Track 2: fast intense action (levels 15+)
+  // Always switch music on level change
+  const track = index % 3;
+  if (musicStarted) {
+    stopMusic();
+    startMusic(track);
+  }
 
   if (level.type === 'maze') {
     // Find start and exit positions from grid
@@ -2041,20 +2190,21 @@ function updatePlatformLevel() {
     }
   }
 
-  // Auto-grab vines when touching them
-  if (!gibbon.onVine && !gibbon.onGround) {
+  // Auto-grab vines when touching them (in air, or on ground while jumping)
+  if (!gibbon.onVine && (!gibbon.onGround || gibbon.vy < 0)) {
     for (let i = 0; i < level.vines.length; i++) {
       const v = level.vines[i];
-      const grabX = v.x;
-      const grabY = v.topY + v.length;
-      const dx = gibbon.x - grabX;
-      const dy = gibbon.y - grabY;
-      if (Math.sqrt(dx * dx + dy * dy) < 55) {
+      // Check distance to the whole vine (closest point on the line)
+      const dx = gibbon.x - v.x;
+      const clampY = Math.max(v.topY, Math.min(v.topY + v.length, gibbon.y));
+      const dy = gibbon.y - clampY;
+      if (Math.sqrt(dx * dx + dy * dy) < 60) {
         gibbon.onVine = true;
         gibbon.vineIndex = i;
+        // Always swing from the full vine length (slide to bottom)
         gibbon.vineLength = v.length;
-        // Calculate current angle from gibbon position
-        gibbon.vineAngle = Math.atan2(gibbon.x - v.x, gibbon.y - v.topY);
+        // Start hanging straight down
+        gibbon.vineAngle = 0;
         // Convert momentum into angular velocity
         gibbon.vineAngVel = gibbon.vx * 0.015;
         gibbon.vx = 0;
@@ -2098,11 +2248,13 @@ function updatePlatformLevelAfterMove() {
     completeLevel();
   }
 
-  // Camera
-  camX += (gibbon.x - 500 - camX) * 0.08;
-  camY += (gibbon.y - 375 - camY) * 0.06;
+  // Camera - follows gibbon smoothly, faster when airborne
+  const camSpeed = gibbon.onGround ? 0.08 : 0.15;
+  camX += (gibbon.x - 500 - camX) * camSpeed;
+  camY += (gibbon.y - 350 - camY) * camSpeed;
   if (camX < 0) camX = 0;
   if (camX > level.worldWidth - 1000) camX = level.worldWidth - 1000;
+  // Allow camera to scroll up when gibbon is high
   if (camY > 0) camY = 0;
 }
 
@@ -2116,7 +2268,7 @@ function updateMazeLevel() {
   const offsetY = (750 - level.grid.length * cs) / 2;
 
   let moveX = 0, moveY = 0;
-  const mSpeed = 2.5;
+  const mSpeed = 3;
   if (keys['ArrowLeft'] || keys['KeyA']) { moveX = -mSpeed; gibbon.facing = -1; }
   if (keys['ArrowRight'] || keys['KeyD']) { moveX = mSpeed; gibbon.facing = 1; }
   if (keys['ArrowUp'] || keys['KeyW']) { moveY = -mSpeed; }
@@ -2125,7 +2277,7 @@ function updateMazeLevel() {
   gibbon.vx = moveX;
   gibbon.vy = moveY;
 
-  const half = 15; // collision half-size (cell is 40, so 15 gives 5px gap to walls)
+  const half = 10; // small hitbox so gibbon moves smoothly through corridors
 
   // Check if a point's cell is a wall
   function isWall(col, row) {
@@ -2147,19 +2299,37 @@ function updateMazeLevel() {
     return false;
   }
 
-  // Try move X
+  // Corner assist: when blocked, nudge toward the nearest open lane
+  function cornerAssist(cx, cy, axis) {
+    const cellCenter = Math.floor(axis === 'x' ? cy / cs : cx / cs) * cs + cs / 2;
+    const pos = axis === 'x' ? cy : cx;
+    const diff = cellCenter - pos;
+    if (Math.abs(diff) > 1) {
+      return Math.sign(diff) * Math.min(Math.abs(diff), mSpeed);
+    }
+    return 0;
+  }
+
+  // Try move X first
   if (moveX !== 0) {
     const newX = gibbon.x + moveX;
     if (!hitsWall(newX, gibbon.y)) {
       gibbon.x = newX;
     } else {
-      // Slide up against the wall
+      // Snap to wall edge
       if (moveX > 0) {
-        const wallCol = Math.floor((gibbon.x + half) / cs) + 1;
-        gibbon.x = wallCol * cs - half - 1;
+        const wallEdge = (Math.floor((gibbon.x + half) / cs) + 1) * cs - half - 0.5;
+        if (wallEdge > gibbon.x) gibbon.x = wallEdge;
       } else {
-        const wallCol = Math.floor((gibbon.x - half) / cs);
-        gibbon.x = (wallCol + 1) * cs + half + 1;
+        const wallEdge = Math.floor((gibbon.x - half) / cs) * cs + cs + half + 0.5;
+        if (wallEdge < gibbon.x) gibbon.x = wallEdge;
+      }
+      // Corner assist: nudge Y toward cell center so player can slip around corners
+      if (moveY === 0) {
+        const nudge = cornerAssist(gibbon.x, gibbon.y, 'x');
+        if (nudge !== 0 && !hitsWall(gibbon.x + moveX, gibbon.y + nudge)) {
+          gibbon.y += nudge;
+        }
       }
     }
   }
@@ -2170,13 +2340,20 @@ function updateMazeLevel() {
     if (!hitsWall(gibbon.x, newY)) {
       gibbon.y = newY;
     } else {
-      // Slide up against the wall
+      // Snap to wall edge
       if (moveY > 0) {
-        const wallRow = Math.floor((gibbon.y + half) / cs) + 1;
-        gibbon.y = wallRow * cs - half - 1;
+        const wallEdge = (Math.floor((gibbon.y + half) / cs) + 1) * cs - half - 0.5;
+        if (wallEdge > gibbon.y) gibbon.y = wallEdge;
       } else {
-        const wallRow = Math.floor((gibbon.y - half) / cs);
-        gibbon.y = (wallRow + 1) * cs + half + 1;
+        const wallEdge = Math.floor((gibbon.y - half) / cs) * cs + cs + half + 0.5;
+        if (wallEdge < gibbon.y) gibbon.y = wallEdge;
+      }
+      // Corner assist: nudge X toward cell center so player can slip around corners
+      if (moveX === 0) {
+        const nudge = cornerAssist(gibbon.x, gibbon.y, 'y');
+        if (nudge !== 0 && !hitsWall(gibbon.x + nudge, gibbon.y + moveY)) {
+          gibbon.x += nudge;
+        }
       }
     }
   }
@@ -2185,14 +2362,13 @@ function updateMazeLevel() {
   if (hitsWall(gibbon.x, gibbon.y)) {
     const col = Math.round(gibbon.x / cs - 0.5);
     const row = Math.round(gibbon.y / cs - 0.5);
-    // Search nearby cells for an open one
     for (let dist = 0; dist < 5; dist++) {
       for (let dr = -dist; dr <= dist; dr++) {
         for (let dc = -dist; dc <= dist; dc++) {
           if (!isWall(col + dc, row + dr)) {
             gibbon.x = (col + dc) * cs + cs / 2;
             gibbon.y = (row + dr) * cs + cs / 2;
-            dist = 99; dr = 99; dc = 99; // break all loops
+            dist = 99; dr = 99; dc = 99;
           }
         }
       }
@@ -2550,7 +2726,7 @@ function drawHUD() {
   ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(`${level.name}`, 980, 28);
-  ctx.fillText(`Level ${currentLevel + 1}/${levels.length}`, 980, 46);
+  ctx.fillText(`Level ${currentLevel < 20 ? currentLevel + 1 : 'BONUS'}/${20}`, 980, 46);
 
   // Floating message
   if (messageTimer > 0) {
