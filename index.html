@@ -1,0 +1,2633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Gibbon Jungle Rush</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a0a2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    overflow: hidden;
+  }
+  canvas {
+    border: 3px solid #4a2;
+    border-radius: 8px;
+    width: 99vw;
+    height: 99vh;
+    object-fit: contain;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1000" height="750"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// ============================================================
+// GAME STATE
+// ============================================================
+const keys = {};
+let gameState = 'title'; // title, playing, levelComplete, gameWin, gameOver
+let currentLevel = 0;
+let score = 0;
+let levelTimer = 0;
+let messageTimer = 0;
+let messageText = '';
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) {
+    e.preventDefault();
+  }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// ============================================================
+// MUSIC - Fun jungle chiptune using Web Audio API
+// ============================================================
+let audioCtx = null;
+let musicPlaying = false;
+let musicNodes = [];
+let musicInterval = null;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+
+function playNote(freq, startTime, duration, type, vol) {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(vol, startTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(startTime);
+  osc.stop(startTime + duration);
+  musicNodes.push(osc);
+}
+
+function startMusic() {
+  if (musicPlaying) return;
+  initAudio();
+  musicPlaying = true;
+
+  // Jungle chiptune melody - catchy and fun!
+  const bpm = 160;
+  const beat = 60 / bpm;
+
+  // Notes (frequencies)
+  const C4=261.6, D4=293.7, E4=329.6, F4=349.2, G4=392, A4=440, B4=493.9;
+  const C5=523.3, D5=587.3, E5=659.3, F5=698.5, G5=784;
+  const C3=130.8, D3=146.8, E3=164.8, F3=174.6, G3=196, A3=220, B3=246.9;
+
+  function scheduleLoop() {
+    const now = audioCtx.currentTime + 0.05;
+
+    // Main melody - bouncy jungle tune
+    const melody = [
+      E4, G4, A4, G4, E4, G4, C5, B4,
+      A4, G4, E4, D4, E4, G4, A4, G4,
+      C5, D5, E5, D5, C5, A4, G4, A4,
+      G4, E4, D4, E4, G4, A4, G4, E4,
+    ];
+
+    // Bass line - groovy
+    const bass = [
+      C3, C3, G3, G3, A3, A3, E3, E3,
+      F3, F3, C3, C3, G3, G3, D3, D3,
+      C3, C3, G3, G3, A3, A3, E3, E3,
+      F3, F3, G3, G3, C3, C3, G3, G3,
+    ];
+
+    // Percussion rhythm (hi-hat style with noise)
+    for (let i = 0; i < melody.length; i++) {
+      const t = now + i * beat * 0.5;
+
+      // Melody (square wave for that chiptune feel)
+      playNote(melody[i], t, beat * 0.45, 'square', 0.08);
+
+      // Bass
+      playNote(bass[i], t, beat * 0.45, 'triangle', 0.12);
+
+      // Percussion - every other beat gets a "kick"
+      if (i % 2 === 0) {
+        playNote(60, t, beat * 0.1, 'square', 0.1);
+      }
+      // Off-beat hi-hat sound
+      if (i % 2 === 1) {
+        const noise = audioCtx.createOscillator();
+        const nGain = audioCtx.createGain();
+        noise.type = 'square';
+        noise.frequency.value = 800 + Math.random() * 400;
+        nGain.gain.setValueAtTime(0.03, t);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+        noise.connect(nGain);
+        nGain.connect(audioCtx.destination);
+        noise.start(t);
+        noise.stop(t + 0.05);
+        musicNodes.push(noise);
+      }
+    }
+
+    // Loop duration
+    return melody.length * beat * 0.5;
+  }
+
+  const loopLen = scheduleLoop();
+  musicInterval = setInterval(() => {
+    // Clean up old nodes
+    musicNodes = musicNodes.filter(n => {
+      try { n.disconnect(); } catch(e) {}
+      return false;
+    });
+    scheduleLoop();
+  }, loopLen * 1000 - 100);
+}
+
+function stopMusic() {
+  musicPlaying = false;
+  if (musicInterval) { clearInterval(musicInterval); musicInterval = null; }
+  musicNodes.forEach(n => { try { n.stop(); n.disconnect(); } catch(e) {} });
+  musicNodes = [];
+}
+
+// Start music on first user interaction
+let musicStarted = false;
+document.addEventListener('keydown', function startMusicOnce() {
+  if (!musicStarted) {
+    musicStarted = true;
+    startMusic();
+  }
+}, { once: false });
+
+// ============================================================
+// GIBBON CHARACTER
+// ============================================================
+const gibbon = {
+  x: 100, y: 300,
+  vx: 0, vy: 0,
+  width: 30, height: 40,
+  onGround: false,
+  facing: 1, // 1=right, -1=left
+  walkFrame: 0,
+  armAngle: 0,
+  speed: 3.5,
+  jumpPower: -13,
+  gravity: 0.45,
+  // Vine swinging
+  onVine: false,
+  vineIndex: -1,
+  vineAngle: 0,
+  vineAngVel: 0,
+  vineLength: 0,
+
+  reset(x, y) {
+    this.x = x; this.y = y;
+    this.vx = 0; this.vy = 0;
+    this.onGround = false;
+    this.onVine = false;
+    this.vineIndex = -1;
+    this.walkFrame = 0;
+    this.armAngle = 0;
+  },
+
+  draw(camX, camY) {
+    const sx = this.x - camX;
+    const sy = this.y - camY;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(this.facing, 1);
+
+    // Walking arm wave animation
+    if (this.onVine) {
+      // Arms straight up, holding vine
+      this.armAngle = 0;
+    } else if (Math.abs(this.vx) > 0.3 && this.onGround) {
+      this.walkFrame += 0.15;
+      this.armAngle = Math.sin(this.walkFrame * 3) * 0.8;
+    } else if (!this.onGround) {
+      // Arms up when jumping
+      this.armAngle = Math.sin(Date.now() / 150) * 0.3;
+    } else {
+      this.armAngle *= 0.9;
+      this.walkFrame = 0;
+    }
+
+    // Body (round, dark brown)
+    ctx.fillStyle = '#5c3a1e';
+    ctx.beginPath();
+    ctx.ellipse(0, 5, 13, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Belly (lighter)
+    ctx.fillStyle = '#c4956a';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 8, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head (round)
+    ctx.fillStyle = '#5c3a1e';
+    ctx.beginPath();
+    ctx.arc(0, -18, 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Face (lighter ring around face)
+    ctx.fillStyle = '#c4956a';
+    ctx.beginPath();
+    ctx.arc(0, -16, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Top of head fur
+    ctx.fillStyle = '#5c3a1e';
+    ctx.beginPath();
+    ctx.arc(0, -23, 6, 0, Math.PI, true);
+    ctx.fill();
+
+    // Eyes (big and cute!)
+    // Left eye
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.ellipse(-4, -19, 4.5, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a1a2e';
+    ctx.beginPath();
+    ctx.arc(-3, -18, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(-2.5, -19.5, 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Right eye
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.ellipse(4, -19, 4.5, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a1a2e';
+    ctx.beginPath();
+    ctx.arc(5, -18, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(5.5, -19.5, 1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute little mouth
+    ctx.strokeStyle = '#3a1a0a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, -12, 3, 0.1, Math.PI - 0.1);
+    ctx.stroke();
+
+    // LEFT ARM (waves over head!)
+    ctx.save();
+    ctx.translate(-10, -5);
+    ctx.rotate(-1.2 + this.armAngle * 1.5);
+    ctx.fillStyle = '#5c3a1e';
+    ctx.beginPath();
+    ctx.ellipse(0, -14, 4, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Hand
+    ctx.fillStyle = '#3a2210';
+    ctx.beginPath();
+    ctx.arc(0, -30, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // RIGHT ARM (waves over head!)
+    ctx.save();
+    ctx.translate(10, -5);
+    ctx.rotate(1.2 - this.armAngle * 1.5);
+    ctx.fillStyle = '#5c3a1e';
+    ctx.beginPath();
+    ctx.ellipse(0, -14, 4, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Hand
+    ctx.fillStyle = '#3a2210';
+    ctx.beginPath();
+    ctx.arc(0, -30, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Legs (short and stubby)
+    const legKick = this.onGround ? Math.sin(this.walkFrame * 3) * 0.3 : 0.2;
+    // Left leg
+    ctx.save();
+    ctx.translate(-6, 18);
+    ctx.rotate(-legKick);
+    ctx.fillStyle = '#5c3a1e';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 4, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3a2210';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Right leg
+    ctx.save();
+    ctx.translate(6, 18);
+    ctx.rotate(legKick);
+    ctx.fillStyle = '#5c3a1e';
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 4, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3a2210';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+};
+
+// ============================================================
+// LEVEL DEFINITIONS
+// ============================================================
+
+function createPlatformLevel(config) {
+  return {
+    type: 'platform',
+    name: config.name,
+    platforms: config.platforms,
+    bananas: config.bananas.map(b => ({...b, collected: false})),
+    startX: config.startX || 60,
+    startY: config.startY || 300,
+    exitX: config.exitX,
+    exitY: config.exitY,
+    worldWidth: config.worldWidth || 2400,
+    worldHeight: config.worldHeight || 600,
+    trees: config.trees || [],
+    vines: config.vines || [],
+  };
+}
+
+function createMazeLevel(config) {
+  return {
+    type: 'maze',
+    name: config.name,
+    grid: config.grid, // 2D array: 0=path, 1=wall, 2=start, 3=exit
+    cellSize: config.cellSize || 40,
+    fruits: config.fruits.map(f => ({...f, collected: false})),
+    snakes: config.snakes || [],
+    startX: 0, startY: 0,
+    exitX: 0, exitY: 0,
+  };
+}
+
+const levels = [
+  // Level 1: Super easy intro - just jump between close platforms
+  createPlatformLevel({
+    name: "Level 1",
+    startX: 60, startY: 400,
+    exitX: 1400, exitY: 380,
+    worldWidth: 1600,
+    platforms: [
+      {x:0, y:500, w:250, h:25},
+      {x:300, y:480, w:150, h:22},
+      {x:500, y:460, w:150, h:22},
+      {x:700, y:440, w:150, h:22},
+      {x:900, y:420, w:150, h:22},
+      {x:1100, y:410, w:150, h:22},
+      {x:1300, y:420, w:250, h:25},
+    ],
+    bananas: [
+      {x:350, y:440}, {x:550, y:420}, {x:950, y:380},
+    ],
+    vines: [],
+    trees: [
+      {x:100,y:500,h:140}, {x:750,y:440,h:130}, {x:1400,y:420,h:140},
+    ],
+  }),
+
+  // Level 2: Easy maze - learn maze controls
+  createMazeLevel({
+    name: "Level 2",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
+      [1,0,1,0,1,0,1,1,0,1,0,1,1,0,1,0,1,1,0,1],
+      [1,0,1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,1],
+      [1,0,1,1,1,1,0,1,1,1,1,0,1,1,1,1,0,1,0,1],
+      [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,0,1],
+      [1,1,1,1,0,1,1,1,1,0,1,1,1,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,1],
+      [1,0,1,1,1,1,1,0,1,0,1,1,1,1,1,1,0,1,0,1],
+      [1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,0,1,1,1,0,1,0,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,0,1,1,1,1,1,0,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:5,y:1,type:'mango'}, {x:14,y:3,type:'coconut'},
+      {x:3,y:7,type:'coconut'}, {x:15,y:9,type:'mango'},
+      {x:5,y:13,type:'mango'},
+    ],
+    snakes: [
+      {x:7, y:5, dir:0, range:2, speed:0.012},
+    ],
+  }),
+
+  // Level 3: Intro to vines - one easy vine to learn
+  createPlatformLevel({
+    name: "Level 3",
+    startX: 60, startY: 420,
+    exitX: 1800, exitY: 340,
+    worldWidth: 2000,
+    platforms: [
+      {x:0, y:520, w:250, h:25},
+      {x:300, y:480, w:150, h:22},
+      {x:500, y:450, w:150, h:22},
+      // first vine gap - not too far
+      {x:1000, y:420, w:150, h:22},
+      {x:1250, y:400, w:150, h:22},
+      {x:1500, y:380, w:150, h:22},
+      {x:1700, y:380, w:200, h:25},
+    ],
+    bananas: [
+      {x:350, y:440}, {x:1050, y:380}, {x:1550, y:340},
+    ],
+    vines: [
+      {x:750, topY:200, length:230},
+    ],
+    trees: [
+      {x:100,y:520,h:150}, {x:1050,y:420,h:130},
+      {x:1780,y:380,h:140},
+    ],
+  }),
+
+  // Level 4: Medium maze - more snakes, faster
+  createMazeLevel({
+    name: "Level 4",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+      [1,1,1,1,0,1,0,1,1,1,1,1,0,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,0,1,1,1],
+      [1,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,0,1,1,1,1,0,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
+      [1,1,1,0,1,0,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
+      [1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,1],
+      [1,0,1,1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:3,y:1,type:'mango'}, {x:16,y:1,type:'mango'},
+      {x:7,y:5,type:'coconut'}, {x:16,y:7,type:'mango'},
+      {x:4,y:9,type:'coconut'}, {x:3,y:11,type:'mango'},
+      {x:8,y:13,type:'coconut'},
+    ],
+    snakes: [
+      {x:8, y:3, dir:0, range:2, speed:0.03},
+      {x:14, y:5, dir:0, range:2, speed:0.035},
+      {x:3, y:7, dir:0, range:2, speed:0.018},
+      {x:11, y:11, dir:0, range:2, speed:0.02},
+    ],
+  }),
+
+  // Level 5: Medium platforming - multiple vines needed
+  createPlatformLevel({
+    name: "Level 5",
+    startX: 60, startY: 450,
+    exitX: 3800, exitY: 200,
+    worldWidth: 4000,
+    platforms: [
+      {x:0, y:540, w:180, h:25},
+      // vine gap
+      {x:700, y:420, w:100, h:20},
+      // vine gap
+      {x:1400, y:350, w:100, h:20},
+      // vine gap
+      {x:2100, y:300, w:100, h:20},
+      // vine gap
+      {x:2800, y:260, w:100, h:20},
+      // vine gap
+      {x:3500, y:230, w:100, h:20},
+      {x:3700, y:250, w:200, h:22},
+    ],
+    bananas: [
+      {x:730, y:380}, {x:2130, y:260}, {x:3530, y:190},
+    ],
+    vines: [
+      {x:350, topY:250, length:200},
+      {x:1050, topY:150, length:200},
+      {x:1750, topY:80, length:190},
+      {x:2450, topY:30, length:190},
+      {x:3150, topY:10, length:180},
+    ],
+    trees: [
+      {x:50,y:540,h:150}, {x:730,y:420,h:120},
+      {x:3760,y:250,h:130},
+    ],
+  }),
+
+  // Level 6: Hard maze - lots of snakes, tight corridors
+  createMazeLevel({
+    name: "Level 6",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1],
+      [1,0,0,1,0,1,0,1,0,1,0,1,0,1,0,0,0,1,0,1],
+      [1,1,0,0,0,1,0,0,0,1,0,0,0,1,1,1,0,1,0,1],
+      [1,0,0,1,1,1,1,1,0,1,1,1,0,0,0,0,0,1,0,1],
+      [1,0,1,0,0,0,0,0,0,0,0,1,1,1,1,1,0,1,0,1],
+      [1,0,1,0,1,1,1,1,1,1,0,0,0,0,0,0,0,1,0,1],
+      [1,0,0,0,0,0,0,0,0,1,0,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,1,1,1,1,0,1,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,1,1,1,1,1,0,1,1,1,0,1],
+      [1,0,1,1,1,1,1,1,0,0,0,0,0,1,0,0,0,1,0,1],
+      [1,0,0,0,0,0,0,1,1,1,1,1,0,1,0,1,0,0,0,1],
+      [1,1,1,1,1,1,0,0,0,0,0,0,0,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:4,y:1,type:'mango'}, {x:14,y:2,type:'coconut'},
+      {x:6,y:6,type:'mango'}, {x:16,y:8,type:'coconut'},
+      {x:3,y:10,type:'mango'}, {x:10,y:13,type:'coconut'},
+    ],
+    snakes: [
+      {x:8, y:1, dir:0, range:1, speed:0.035},
+      {x:1, y:5, dir:1, range:1, speed:0.04},
+      {x:10, y:6, dir:0, range:2, speed:0.035},
+      {x:14, y:9, dir:1, range:1, speed:0.04},
+      {x:8, y:10, dir:0, range:1, speed:0.04},
+      {x:6, y:12, dir:0, range:2, speed:0.035},
+      {x:17, y:11, dir:1, range:1, speed:0.045},
+    ],
+  }),
+
+  // Level 7: Very hard - must use vines
+  createPlatformLevel({
+    name: "Level 7",
+    startX: 60, startY: 470,
+    exitX: 4200, exitY: 180,
+    worldWidth: 4400,
+    platforms: [
+      {x:0, y:550, w:100, h:22},
+      // vine gap
+      {x:800, y:400, w:50, h:14},
+      // vine gap
+      {x:1600, y:320, w:50, h:14},
+      // vine gap
+      {x:2400, y:260, w:50, h:14},
+      // vine gap
+      {x:3200, y:220, w:50, h:14},
+      // vine gap
+      {x:4000, y:220, w:200, h:22},
+    ],
+    bananas: [
+      {x:830, y:360}, {x:2430, y:220}, {x:4060, y:180},
+    ],
+    vines: [
+      {x:300, topY:300, length:160},
+      {x:550, topY:300, length:160},
+      {x:1100, topY:150, length:160},
+      {x:1350, topY:150, length:160},
+      {x:1900, topY:70, length:160},
+      {x:2150, topY:70, length:160},
+      {x:2700, topY:10, length:170},
+      {x:2950, topY:10, length:170},
+      {x:3500, topY:0, length:150},
+      {x:3750, topY:0, length:150},
+    ],
+    trees: [
+      {x:40,y:550,h:150}, {x:830,y:400,h:110},
+      {x:4060,y:220,h:120},
+    ],
+  }),
+
+  // Level 8: Final maze - the gauntlet
+  createMazeLevel({
+    name: "Level 8",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:3,y:1,type:'mango'}, {x:16,y:3,type:'coconut'},
+      {x:8,y:5,type:'mango'}, {x:1,y:7,type:'coconut'},
+      {x:17,y:9,type:'mango'}, {x:8,y:11,type:'coconut'},
+      {x:1,y:13,type:'mango'},
+    ],
+    snakes: [
+      {x:12, y:1, dir:0, range:3, speed:0.04},
+      {x:5, y:3, dir:0, range:4, speed:0.045},
+      {x:12, y:5, dir:0, range:3, speed:0.04},
+      {x:10, y:7, dir:0, range:5, speed:0.05},
+      {x:5, y:9, dir:0, range:4, speed:0.045},
+      {x:10, y:11, dir:0, range:5, speed:0.05},
+      {x:5, y:13, dir:0, range:4, speed:0.045},
+    ],
+  }),
+
+  // Level 9: Vine master
+  createPlatformLevel({
+    name: "Level 9",
+    startX: 60, startY: 450,
+    exitX: 3400, exitY: 160,
+    worldWidth: 3600,
+    platforms: [
+      {x:0, y:540, w:120, h:22},
+      // vine gap
+      {x:700, y:420, w:60, h:16},
+      // vine gap
+      {x:1400, y:350, w:60, h:16},
+      // vine gap
+      {x:2100, y:280, w:60, h:16},
+      // vine gap
+      {x:2800, y:220, w:60, h:16},
+      {x:3400, y:200, w:200, h:22},
+    ],
+    bananas: [
+      {x:730, y:380}, {x:2130, y:240}, {x:3460, y:160},
+    ],
+    vines: [
+      {x:350, topY:290, length:160},
+      {x:1050, topY:170, length:160},
+      {x:1750, topY:100, length:160},
+      {x:2450, topY:30, length:160},
+      {x:3100, topY:0, length:150},
+    ],
+    trees: [
+      {x:50,y:540,h:140}, {x:730,y:420,h:100}, {x:3450,y:200,h:120},
+    ],
+  }),
+
+  // Level 10: Twisting tunnels
+  createMazeLevel({
+    name: "Level 10",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,0,1,0,0,0,1,0,0,0,0,0,1,0,0,1],
+      [1,1,1,1,1,0,1,0,1,0,1,0,1,1,1,0,1,0,1,1],
+      [1,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,1],
+      [1,0,1,0,1,1,1,1,1,1,1,0,1,0,1,1,1,1,0,1],
+      [1,0,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1,0,1],
+      [1,0,1,1,1,1,0,1,1,1,1,1,1,1,1,1,0,1,0,1],
+      [1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
+      [1,0,1,1,0,1,0,1,1,1,1,1,0,1,1,1,1,1,0,1],
+      [1,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1],
+      [1,1,0,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:4,y:1,type:'mango'}, {x:13,y:3,type:'coconut'},
+      {x:1,y:7,type:'mango'}, {x:16,y:7,type:'coconut'},
+      {x:10,y:11,type:'mango'},
+    ],
+    snakes: [
+      {x:8, y:3, dir:0, range:2, speed:0.025},
+      {x:5, y:5, dir:0, range:3, speed:0.03},
+      {x:8, y:9, dir:0, range:3, speed:0.025},
+      {x:14, y:11, dir:1, range:1, speed:0.03},
+    ],
+  }),
+
+  // Level 11: Cloud hopping
+  createPlatformLevel({
+    name: "Level 11",
+    startX: 60, startY: 450,
+    exitX: 3600, exitY: 120,
+    worldWidth: 3800,
+    platforms: [
+      {x:0, y:540, w:100, h:20},
+      // vine gap
+      {x:700, y:450, w:50, h:14},
+      // vine gap
+      {x:1400, y:380, w:50, h:14},
+      // vine gap
+      {x:2100, y:310, w:50, h:14},
+      // vine gap
+      {x:2800, y:240, w:50, h:14},
+      {x:3500, y:180, w:200, h:20},
+    ],
+    bananas: [
+      {x:730, y:410}, {x:2130, y:270}, {x:3560, y:140},
+    ],
+    vines: [
+      {x:350, topY:290, length:160},
+      {x:1050, topY:200, length:160},
+      {x:1750, topY:130, length:160},
+      {x:2450, topY:60, length:160},
+      {x:3150, topY:0, length:150},
+    ],
+    trees: [
+      {x:40,y:540,h:130}, {x:1430,y:380,h:100}, {x:3560,y:180,h:110},
+    ],
+  }),
+
+  // Level 12: Snake maze
+  createMazeLevel({
+    name: "Level 12",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
+      [1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
+      [1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1],
+      [1,0,1,0,1,0,1,1,1,1,1,1,1,1,0,1,0,1,0,1],
+      [1,0,1,0,1,0,1,0,0,0,0,0,0,1,0,1,0,1,0,1],
+      [1,0,1,0,1,0,1,0,1,1,1,1,0,1,0,1,0,1,0,1],
+      [1,0,1,0,1,0,1,0,0,0,0,0,0,1,0,1,0,1,0,1],
+      [1,0,1,0,1,0,1,1,1,1,1,1,1,1,0,1,0,1,0,1],
+      [1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1],
+      [1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
+      [1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:10,y:1,type:'mango'}, {x:17,y:3,type:'coconut'},
+      {x:3,y:7,type:'mango'}, {x:10,y:7,type:'coconut'},
+      {x:15,y:11,type:'mango'}, {x:8,y:13,type:'coconut'},
+    ],
+    snakes: [
+      {x:5, y:1, dir:0, range:5, speed:0.03},
+      {x:15, y:3, dir:0, range:4, speed:0.025},
+      {x:5, y:5, dir:0, range:4, speed:0.03},
+      {x:12, y:9, dir:0, range:2, speed:0.025},
+      {x:5, y:11, dir:0, range:4, speed:0.03},
+      {x:5, y:13, dir:0, range:5, speed:0.025},
+    ],
+  }),
+
+  // Level 13: Freefall
+  createPlatformLevel({
+    name: "Level 13",
+    startX: 60, startY: 200,
+    exitX: 4000, exitY: 400,
+    worldWidth: 4200,
+    platforms: [
+      {x:0, y:300, w:120, h:20},
+      // vine gap
+      {x:700, y:400, w:55, h:14},
+      // vine gap
+      {x:1400, y:350, w:55, h:14},
+      // vine gap
+      {x:2100, y:430, w:55, h:14},
+      // vine gap
+      {x:2800, y:350, w:55, h:14},
+      // vine gap
+      {x:3500, y:280, w:55, h:14},
+      {x:3900, y:440, w:200, h:20},
+    ],
+    bananas: [
+      {x:730, y:360}, {x:2130, y:390}, {x:3530, y:240},
+    ],
+    vines: [
+      {x:350, topY:50, length:160},
+      {x:1050, topY:150, length:160},
+      {x:1750, topY:100, length:160},
+      {x:2450, topY:180, length:160},
+      {x:3150, topY:100, length:160},
+      {x:3700, topY:30, length:160},
+    ],
+    trees: [
+      {x:50,y:300,h:120}, {x:730,y:400,h:100}, {x:2830,y:350,h:100}, {x:3960,y:440,h:120},
+    ],
+  }),
+
+  // Level 14: Maze of shadows
+  createMazeLevel({
+    name: "Level 14",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,1,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,1],
+      [1,0,0,1,0,1,1,0,1,0,1,0,1,0,1,1,1,1,0,1],
+      [1,0,1,1,0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],
+      [1,0,0,0,0,1,1,1,1,0,1,1,1,1,1,0,1,1,1,1],
+      [1,1,1,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,1,1,0,1,1,1,1,1,0,1,1,1,1,0,1],
+      [1,0,1,1,1,1,0,0,0,0,0,0,1,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,1,1,1,1,0,1,1,1,0,1,1,1,1],
+      [1,1,1,1,1,1,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,1,1,0,1,1,1,1,1,1,1,1,0,1],
+      [1,0,1,1,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,1,1,0,1,1,1,0,1,1,1,1,1,1,0,1],
+      [1,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:7,y:1,type:'mango'}, {x:17,y:1,type:'coconut'},
+      {x:1,y:6,type:'mango'}, {x:15,y:7,type:'coconut'},
+      {x:8,y:11,type:'mango'}, {x:3,y:13,type:'coconut'},
+    ],
+    snakes: [
+      {x:4, y:1, dir:0, range:2, speed:0.025},
+      {x:9, y:5, dir:0, range:3, speed:0.03},
+      {x:3, y:7, dir:1, range:1, speed:0.025},
+      {x:15, y:9, dir:0, range:2, speed:0.03},
+      {x:6, y:11, dir:0, range:2, speed:0.035},
+      {x:13, y:13, dir:0, range:3, speed:0.03},
+    ],
+  }),
+
+  // Level 15: Extreme swing
+  createPlatformLevel({
+    name: "Level 15",
+    startX: 60, startY: 450,
+    exitX: 4400, exitY: 100,
+    worldWidth: 4600,
+    platforms: [
+      {x:0, y:540, w:100, h:20},
+      // vine gap
+      {x:750, y:420, w:50, h:14},
+      // vine gap
+      {x:1500, y:350, w:50, h:14},
+      // vine gap
+      {x:2250, y:280, w:50, h:14},
+      // vine gap
+      {x:3000, y:220, w:50, h:14},
+      // vine gap
+      {x:3750, y:170, w:50, h:14},
+      {x:4300, y:150, w:200, h:20},
+    ],
+    bananas: [
+      {x:780, y:380}, {x:2280, y:240}, {x:4360, y:110},
+    ],
+    vines: [
+      {x:350, topY:290, length:160},
+      {x:1100, topY:170, length:160},
+      {x:1850, topY:100, length:160},
+      {x:2600, topY:30, length:160},
+      {x:3350, topY:0, length:150},
+      {x:4050, topY:0, length:150},
+    ],
+    trees: [
+      {x:40,y:540,h:140}, {x:780,y:420,h:100}, {x:4360,y:150,h:110},
+    ],
+  }),
+
+  // Level 16: Maze gauntlet 2
+  createMazeLevel({
+    name: "Level 16",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,0,1],
+      [1,0,1,1,0,1,0,1,1,0,1,0,1,1,0,1,0,1,0,1],
+      [1,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,0,1,0,1],
+      [1,1,0,1,1,1,1,0,1,1,1,1,0,1,1,1,0,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,0,1,1,1,0,1,1,1,1,0,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,0,1,1,1,1,0,1,1,1,0,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,0,1,1,1,1,0,1,1,1,1,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:8,y:1,type:'mango'}, {x:16,y:3,type:'coconut'},
+      {x:3,y:5,type:'mango'}, {x:10,y:7,type:'coconut'},
+      {x:16,y:9,type:'mango'}, {x:5,y:13,type:'coconut'},
+    ],
+    snakes: [
+      {x:6, y:5, dir:0, range:5, speed:0.03},
+      {x:6, y:7, dir:0, range:5, speed:0.035},
+      {x:6, y:9, dir:0, range:5, speed:0.03},
+      {x:6, y:11, dir:0, range:5, speed:0.035},
+      {x:6, y:13, dir:0, range:4, speed:0.03},
+    ],
+  }),
+
+  // Level 17: Sky islands
+  createPlatformLevel({
+    name: "Level 17",
+    startX: 60, startY: 250,
+    exitX: 4800, exitY: 200,
+    worldWidth: 5000,
+    platforms: [
+      {x:0, y:350, w:100, h:20},
+      // vine gap
+      {x:700, y:400, w:50, h:14},
+      // vine gap
+      {x:1400, y:320, w:50, h:14},
+      // vine gap
+      {x:2100, y:280, w:50, h:14},
+      // vine gap
+      {x:2800, y:350, w:50, h:14},
+      // vine gap
+      {x:3500, y:250, w:50, h:14},
+      // vine gap
+      {x:4200, y:200, w:50, h:14},
+      {x:4700, y:250, w:200, h:20},
+    ],
+    bananas: [
+      {x:730, y:360}, {x:2130, y:240}, {x:3530, y:210}, {x:4230, y:160},
+    ],
+    vines: [
+      {x:350, topY:100, length:160},
+      {x:1050, topY:150, length:160},
+      {x:1750, topY:70, length:160},
+      {x:2450, topY:30, length:160},
+      {x:3150, topY:100, length:160},
+      {x:3850, topY:0, length:160},
+      {x:4450, topY:0, length:150},
+    ],
+    trees: [
+      {x:40,y:350,h:100}, {x:4760,y:250,h:110},
+    ],
+  }),
+
+  // Level 18: Final maze
+  createMazeLevel({
+    name: "Level 18",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,1,0,0,0,1,0,1,0,0,0,1,0,0,0,0,1],
+      [1,0,1,0,0,0,1,0,0,0,1,0,1,0,0,0,1,1,0,1],
+      [1,0,1,1,1,0,1,1,1,0,1,0,1,1,1,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,1,0,0,0,0,0,1,1,1,1,0,1],
+      [1,1,1,0,1,1,1,0,1,1,1,1,1,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,1,0,0,0,0,0,1,0,1,1,1,1,0,1],
+      [1,0,1,1,1,0,1,1,1,1,1,0,0,0,0,0,0,1,0,1],
+      [1,0,0,0,1,0,0,0,0,0,1,1,1,1,1,1,0,1,0,1],
+      [1,1,1,0,1,0,1,1,1,0,0,0,0,0,0,0,0,1,0,1],
+      [1,0,0,0,0,0,1,0,0,0,1,1,1,0,1,1,1,1,0,1],
+      [1,0,1,1,1,1,1,0,1,0,0,0,1,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,1,1,1,0,1,1,1,1,1,1,0,1],
+      [1,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:7,y:1,type:'mango'}, {x:17,y:2,type:'coconut'},
+      {x:1,y:6,type:'mango'}, {x:9,y:6,type:'coconut'},
+      {x:16,y:9,type:'mango'}, {x:1,y:12,type:'coconut'},
+      {x:10,y:13,type:'mango'},
+    ],
+    snakes: [
+      {x:5, y:1, dir:0, range:2, speed:0.025},
+      {x:13, y:3, dir:1, range:1, speed:0.03},
+      {x:4, y:5, dir:0, range:2, speed:0.03},
+      {x:7, y:7, dir:0, range:2, speed:0.035},
+      {x:4, y:9, dir:1, range:1, speed:0.03},
+      {x:5, y:11, dir:0, range:2, speed:0.035},
+      {x:13, y:13, dir:0, range:3, speed:0.03},
+    ],
+  }),
+
+  // Level 19: The impossible swing
+  createPlatformLevel({
+    name: "Level 19",
+    startX: 60, startY: 470,
+    exitX: 5200, exitY: 100,
+    worldWidth: 5400,
+    platforms: [
+      {x:0, y:550, w:80, h:18},
+      // vine gap
+      {x:800, y:430, w:50, h:14},
+      // vine gap
+      {x:1600, y:350, w:50, h:14},
+      // vine gap
+      {x:2400, y:280, w:50, h:14},
+      // vine gap
+      {x:3200, y:220, w:50, h:14},
+      // vine gap
+      {x:4000, y:170, w:50, h:14},
+      {x:5100, y:150, w:200, h:20},
+    ],
+    bananas: [
+      {x:830, y:390}, {x:2430, y:240}, {x:4030, y:130}, {x:5160, y:110},
+    ],
+    vines: [
+      {x:400, topY:300, length:160},
+      {x:1200, topY:180, length:160},
+      {x:2000, topY:100, length:160},
+      {x:2800, topY:30, length:160},
+      {x:3600, topY:0, length:150},
+      {x:4500, topY:0, length:150},
+    ],
+    trees: [
+      {x:30,y:550,h:120}, {x:5160,y:150,h:100},
+    ],
+  }),
+
+  // Level 20: The Final Gauntlet
+  createMazeLevel({
+    name: "Level 20",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:10,y:1,type:'mango'}, {x:10,y:3,type:'coconut'},
+      {x:10,y:5,type:'mango'}, {x:10,y:7,type:'coconut'},
+      {x:10,y:9,type:'mango'}, {x:10,y:11,type:'coconut'},
+      {x:10,y:13,type:'mango'},
+    ],
+    snakes: [
+      {x:5, y:1, dir:0, range:6, speed:0.04},
+      {x:14, y:1, dir:0, range:3, speed:0.045},
+      {x:10, y:3, dir:0, range:7, speed:0.04},
+      {x:5, y:5, dir:0, range:6, speed:0.05},
+      {x:14, y:5, dir:0, range:3, speed:0.045},
+      {x:10, y:7, dir:0, range:7, speed:0.045},
+      {x:5, y:9, dir:0, range:6, speed:0.05},
+      {x:14, y:9, dir:0, range:3, speed:0.05},
+      {x:10, y:11, dir:0, range:7, speed:0.05},
+      {x:5, y:13, dir:0, range:6, speed:0.05},
+      {x:14, y:13, dir:0, range:3, speed:0.055},
+    ],
+  }),
+
+  // BONUS LEVEL: Fruit party! No snakes, just fruit everywhere!
+  createMazeLevel({
+    name: "BONUS",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:2,y:1,type:'mango'}, {x:4,y:1,type:'coconut'}, {x:6,y:1,type:'mango'}, {x:8,y:1,type:'coconut'}, {x:10,y:1,type:'mango'}, {x:12,y:1,type:'coconut'}, {x:14,y:1,type:'mango'}, {x:16,y:1,type:'coconut'},
+      {x:3,y:2,type:'coconut'}, {x:7,y:2,type:'mango'}, {x:11,y:2,type:'coconut'}, {x:15,y:2,type:'mango'},
+      {x:1,y:3,type:'mango'}, {x:5,y:3,type:'coconut'}, {x:9,y:3,type:'mango'}, {x:13,y:3,type:'coconut'}, {x:17,y:3,type:'mango'},
+      {x:2,y:4,type:'coconut'}, {x:6,y:4,type:'mango'}, {x:10,y:4,type:'coconut'}, {x:14,y:4,type:'mango'}, {x:18,y:4,type:'coconut'},
+      {x:3,y:5,type:'mango'}, {x:7,y:5,type:'coconut'}, {x:11,y:5,type:'mango'}, {x:15,y:5,type:'coconut'},
+      {x:1,y:6,type:'coconut'}, {x:5,y:6,type:'mango'}, {x:9,y:6,type:'coconut'}, {x:13,y:6,type:'mango'}, {x:17,y:6,type:'coconut'},
+      {x:2,y:7,type:'mango'}, {x:6,y:7,type:'coconut'}, {x:10,y:7,type:'mango'}, {x:14,y:7,type:'coconut'}, {x:18,y:7,type:'mango'},
+      {x:3,y:8,type:'coconut'}, {x:7,y:8,type:'mango'}, {x:11,y:8,type:'coconut'}, {x:15,y:8,type:'mango'},
+      {x:1,y:9,type:'mango'}, {x:5,y:9,type:'coconut'}, {x:9,y:9,type:'mango'}, {x:13,y:9,type:'coconut'}, {x:17,y:9,type:'mango'},
+      {x:2,y:10,type:'coconut'}, {x:6,y:10,type:'mango'}, {x:10,y:10,type:'coconut'}, {x:14,y:10,type:'mango'}, {x:18,y:10,type:'coconut'},
+      {x:3,y:11,type:'mango'}, {x:7,y:11,type:'coconut'}, {x:11,y:11,type:'mango'}, {x:15,y:11,type:'coconut'},
+      {x:1,y:12,type:'coconut'}, {x:5,y:12,type:'mango'}, {x:9,y:12,type:'coconut'}, {x:13,y:12,type:'mango'}, {x:17,y:12,type:'coconut'},
+      {x:2,y:13,type:'mango'}, {x:6,y:13,type:'coconut'}, {x:10,y:13,type:'mango'}, {x:14,y:13,type:'coconut'},
+    ],
+    snakes: [],
+  }),
+];
+
+// ============================================================
+// LEVEL LOADING
+// ============================================================
+let level = null;
+let camX = 0, camY = 0;
+
+function loadLevel(index) {
+  const def = levels[index];
+  // Deep copy
+  level = JSON.parse(JSON.stringify(def));
+
+  if (level.type === 'maze') {
+    // Find start and exit positions from grid
+    for (let r = 0; r < level.grid.length; r++) {
+      for (let c = 0; c < level.grid[r].length; c++) {
+        if (level.grid[r][c] === 2) {
+          level.startX = c * level.cellSize + level.cellSize/2;
+          level.startY = r * level.cellSize + level.cellSize/2;
+        }
+        if (level.grid[r][c] === 3) {
+          level.exitX = c * level.cellSize + level.cellSize/2;
+          level.exitY = r * level.cellSize + level.cellSize/2;
+        }
+      }
+    }
+    // Initialize snake patrol paths - find open cells they can walk along
+    level.snakes.forEach(s => {
+      // Build a list of cells the snake patrols between
+      const cells = [{x: s.x, y: s.y}];
+      // Find cells in the positive direction
+      for (let i = 1; i <= s.range; i++) {
+        const nx = s.dir === 0 ? s.x + i : s.x;
+        const ny = s.dir === 1 ? s.y + i : s.y;
+        if (ny >= 0 && ny < level.grid.length && nx >= 0 && nx < level.grid[0].length && level.grid[ny][nx] !== 1) {
+          cells.push({x: nx, y: ny});
+        } else break;
+      }
+      // Find cells in the negative direction
+      for (let i = 1; i <= s.range; i++) {
+        const nx = s.dir === 0 ? s.x - i : s.x;
+        const ny = s.dir === 1 ? s.y - i : s.y;
+        if (ny >= 0 && ny < level.grid.length && nx >= 0 && nx < level.grid[0].length && level.grid[ny][nx] !== 1) {
+          cells.unshift({x: nx, y: ny});
+        } else break;
+      }
+      s.cells = cells;
+      s.cellIndex = cells.findIndex(c => c.x === s.x && c.y === s.y);
+      s.moveDir = 1; // 1=forward, -1=backward in cells array
+      s.pixelX = s.x * level.cellSize + level.cellSize / 2;
+      s.pixelY = s.y * level.cellSize + level.cellSize / 2;
+      s.targetX = s.pixelX;
+      s.targetY = s.pixelY;
+      s.currentX = s.x;
+      s.currentY = s.y;
+    });
+    gibbon.reset(level.startX, level.startY);
+    gibbon.gravity = 0; // No gravity in maze
+  } else {
+    gibbon.reset(level.startX, level.startY);
+    gibbon.gravity = 0.45;
+  }
+  camX = 0;
+  camY = 0;
+}
+
+// ============================================================
+// DRAWING HELPERS
+// ============================================================
+
+function drawBackground() {
+  // Sky background
+  if (level && level.type === 'maze') {
+    const grd = ctx.createLinearGradient(0, 0, 0, 750);
+    grd.addColorStop(0, '#0a3a0a');
+    grd.addColorStop(1, '#1a5a1a');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, 1000, 750);
+  } else {
+    const grd = ctx.createLinearGradient(0, 0, 0, 750);
+    grd.addColorStop(0, '#5BC0EB');
+    grd.addColorStop(1, '#A8DFFE');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, 1000, 750);
+  }
+  // Draw a rainbow arc
+  const colors = ['#FF0000','#FF8800','#FFFF00','#00CC00','#0088FF','#4400CC','#8800AA'];
+  const cx = 500, cy = 600;
+  const startR = 350;
+  const bandW = 14;
+  for (let i = 0; i < colors.length; i++) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, startR - i * bandW, Math.PI, 0);
+    ctx.strokeStyle = colors[i];
+    ctx.lineWidth = bandW;
+    ctx.globalAlpha = 0.4;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Cute slim unicorn on top of the rainbow
+  ctx.save();
+  ctx.translate(500, 240);
+
+  // Body (slim, elegant)
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22, 12, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#e8e0f0';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  // Neck (short)
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.moveTo(16, -6);
+  ctx.quadraticCurveTo(22, -12, 24, -16);
+  ctx.quadraticCurveTo(26, -12, 20, -4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Head (small and dainty)
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.ellipse(25, -20, 10, 8, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#e8e0f0';
+  ctx.lineWidth = 0.6;
+  ctx.stroke();
+
+  // Snout (little bump)
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.ellipse(33, -18, 5, 4, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Nostril
+  ctx.fillStyle = '#FFB6C1';
+  ctx.beginPath();
+  ctx.arc(35, -17, 1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Smile
+  ctx.strokeStyle = '#d4a0b0';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.arc(32, -16, 3, 0.2, 1.2);
+  ctx.stroke();
+
+  // Big sparkly eye
+  ctx.fillStyle = '#6a2c91';
+  ctx.beginPath();
+  ctx.ellipse(28, -22, 3, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye shine (big)
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(29, -23.5, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye shine (small)
+  ctx.beginPath();
+  ctx.arc(27, -21, 0.7, 0, Math.PI * 2);
+  ctx.fill();
+  // Eyelashes
+  ctx.strokeStyle = '#4a1c71';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(26, -25); ctx.lineTo(25, -27);
+  ctx.moveTo(28, -25.5); ctx.lineTo(28, -28);
+  ctx.moveTo(30, -25); ctx.lineTo(31, -27);
+  ctx.stroke();
+
+  // Blush (cute pink cheeks)
+  ctx.fillStyle = 'rgba(255, 150, 180, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(32, -20, 3, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ear
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.moveTo(22, -27);
+  ctx.lineTo(19, -20);
+  ctx.lineTo(25, -22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#FFB6C1';
+  ctx.beginPath();
+  ctx.moveTo(22, -26);
+  ctx.lineTo(20, -21);
+  ctx.lineTo(24, -22.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Horn (sparkly golden spiral)
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.moveTo(28, -37);
+  ctx.lineTo(25, -26);
+  ctx.lineTo(31, -26);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#FFF8DC';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(26, -28); ctx.lineTo(30, -28);
+  ctx.moveTo(26.5, -30); ctx.lineTo(29.5, -30);
+  ctx.moveTo(27, -32); ctx.lineTo(29, -32);
+  ctx.stroke();
+  // Sparkle at horn tip
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.moveTo(28, -40); ctx.lineTo(28.5, -38); ctx.lineTo(29, -40); ctx.lineTo(28.5, -42); ctx.closePath();
+  ctx.moveTo(26, -38); ctx.lineTo(28.5, -37.5); ctx.lineTo(26, -37); ctx.closePath();
+  ctx.moveTo(31, -38); ctx.lineTo(28.5, -37.5); ctx.lineTo(31, -37); ctx.closePath();
+  ctx.fill();
+
+  // Flowing rainbow mane (attached to back of head/neck)
+  const maneColors = ['#FF0000','#FF8800','#FFFF00','#00CC00','#0088FF','#8800AA'];
+  for (let i = 0; i < maneColors.length; i++) {
+    ctx.strokeStyle = maneColors[i];
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    // Start from top of head, flowing down the back of neck
+    const mx = 20 - i * 0.5;
+    const my = -26 + i * 3;
+    ctx.moveTo(mx, my);
+    ctx.bezierCurveTo(mx - 10, my + 3, mx - 14, my + 8, mx - 8, my + 12);
+    ctx.stroke();
+  }
+
+  // Slim legs
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  // Front legs
+  ctx.beginPath(); ctx.moveTo(10, 8); ctx.lineTo(10, 22); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(15, 8); ctx.lineTo(15, 22); ctx.stroke();
+  // Back legs
+  ctx.beginPath(); ctx.moveTo(-12, 8); ctx.lineTo(-12, 22); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-7, 8); ctx.lineTo(-7, 22); ctx.stroke();
+  // Tiny golden hooves
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath(); ctx.ellipse(10, 23, 2.5, 1.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(15, 23, 2.5, 1.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-12, 23, 2.5, 1.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-7, 23, 2.5, 1.5, 0, 0, Math.PI*2); ctx.fill();
+
+  // Flowing rainbow tail
+  for (let i = 0; i < maneColors.length; i++) {
+    ctx.strokeStyle = maneColors[i];
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-22, -2 + i * 1.5);
+    ctx.bezierCurveTo(-32, -6 + i * 2, -38, -2 + i * 2.5, -34, 6 + i * 2.5);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawClouds() {
+  if (level && level.type === 'maze') return;
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  const t = Date.now() / 5000;
+  for (let i = 0; i < 5; i++) {
+    const cx = ((i * 200 + t * 30 + camX * 0.1) % 1000) - 100;
+    const cy = 40 + i * 35;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 25, 0, Math.PI * 2);
+    ctx.arc(cx + 20, cy - 8, 20, 0, Math.PI * 2);
+    ctx.arc(cx + 40, cy, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawTree(tx, ty, height) {
+  // Trees sit on the nearest platform below them
+  const sx = tx - camX;
+  const baseY = ty - camY;
+  const trunkH = height * 0.5;
+  // Trunk growing up from platform
+  ctx.fillStyle = '#5a3a1a';
+  ctx.fillRect(sx - 8, baseY - trunkH, 16, trunkH);
+  // Bark detail
+  ctx.fillStyle = '#4a2a0a';
+  ctx.fillRect(sx - 2, baseY - trunkH + 15, 5, trunkH - 30);
+  // Canopy
+  ctx.fillStyle = '#2a7a2a';
+  ctx.beginPath();
+  ctx.arc(sx, baseY - trunkH - 15, 35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3a9a3a';
+  ctx.beginPath();
+  ctx.arc(sx - 15, baseY - trunkH - 5, 25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(sx + 15, baseY - trunkH - 5, 25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#4aaa4a';
+  ctx.beginPath();
+  ctx.arc(sx, baseY - trunkH - 30, 20, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawPlatform(p) {
+  const sx = p.x - camX;
+  const sy = p.y - camY;
+  // Branch shadow
+  ctx.fillStyle = '#3a1a0a';
+  ctx.beginPath();
+  ctx.roundRect(sx + 2, sy + 4, p.w, p.h, 8);
+  ctx.fill();
+  // Main branch
+  ctx.fillStyle = '#7a4a2a';
+  ctx.beginPath();
+  ctx.roundRect(sx, sy, p.w, p.h, 8);
+  ctx.fill();
+  // Branch highlight on top
+  ctx.fillStyle = '#8B5E3C';
+  ctx.beginPath();
+  ctx.roundRect(sx + 4, sy + 2, p.w - 8, p.h / 2, 4);
+  ctx.fill();
+  // Small leaves scattered on top (just a few, not a solid row)
+  ctx.fillStyle = '#3a9a3a';
+  ctx.beginPath();
+  ctx.ellipse(sx + 8, sy - 2, 10, 5, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#2a7a2a';
+  ctx.beginPath();
+  ctx.ellipse(sx + p.w - 8, sy - 2, 10, 5, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  if (p.w > 100) {
+    ctx.fillStyle = '#4aaa4a';
+    ctx.beginPath();
+    ctx.ellipse(sx + p.w / 2, sy - 3, 8, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawBanana(b) {
+  if (b.collected) return;
+  const sx = b.x - camX;
+  const sy = b.y - camY + Math.sin(Date.now() / 300 + b.x) * 4;
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  const t = Date.now() / 300 + b.x;
+  const legWalk = Math.sin(t * 3) * 0.4;
+
+  // Little legs
+  ctx.save();
+  ctx.translate(-4, 10);
+  ctx.rotate(-legWalk);
+  ctx.fillStyle = '#E6CC00';
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 3, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Shoe
+  ctx.fillStyle = '#8B6914';
+  ctx.beginPath();
+  ctx.ellipse(-1, 13, 4, 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(4, 10);
+  ctx.rotate(legWalk);
+  ctx.fillStyle = '#E6CC00';
+  ctx.beginPath();
+  ctx.ellipse(0, 6, 3, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Shoe
+  ctx.fillStyle = '#8B6914';
+  ctx.beginPath();
+  ctx.ellipse(1, 13, 4, 2.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Banana body - fatter and rounder
+  ctx.fillStyle = '#FFE135';
+  ctx.beginPath();
+  ctx.moveTo(-6, 12);
+  ctx.quadraticCurveTo(-18, 0, -10, -14);
+  ctx.quadraticCurveTo(-4, -20, 4, -16);
+  ctx.quadraticCurveTo(2, -8, -2, 0);
+  ctx.quadraticCurveTo(0, 8, 6, 12);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lighter belly stripe
+  ctx.fillStyle = '#FFF176';
+  ctx.beginPath();
+  ctx.moveTo(-2, 8);
+  ctx.quadraticCurveTo(-10, 0, -5, -10);
+  ctx.quadraticCurveTo(-2, -14, 1, -12);
+  ctx.quadraticCurveTo(-1, -6, -4, 0);
+  ctx.quadraticCurveTo(-2, 5, 1, 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Brown tip at top
+  ctx.fillStyle = '#8B6914';
+  ctx.beginPath();
+  ctx.arc(-6, -16, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Little arms waving
+  const armWave = Math.sin(t * 4) * 0.6;
+
+  // Left arm
+  ctx.save();
+  ctx.translate(-12, -4);
+  ctx.rotate(-0.8 + armWave);
+  ctx.fillStyle = '#E6CC00';
+  ctx.beginPath();
+  ctx.ellipse(0, -6, 2.5, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Little hand
+  ctx.fillStyle = '#FFE135';
+  ctx.beginPath();
+  ctx.arc(0, -13, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Right arm
+  ctx.save();
+  ctx.translate(0, -4);
+  ctx.rotate(0.8 - armWave);
+  ctx.fillStyle = '#E6CC00';
+  ctx.beginPath();
+  ctx.ellipse(0, -6, 2.5, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Little hand
+  ctx.fillStyle = '#FFE135';
+  ctx.beginPath();
+  ctx.arc(0, -13, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Eyes (cute big eyes!)
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.ellipse(-7, -8, 4, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1a1a2e';
+  ctx.beginPath();
+  ctx.arc(-6, -7, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(-5.5, -8.5, 0.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.ellipse(-1, -8, 4, 4.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1a1a2e';
+  ctx.beginPath();
+  ctx.arc(0, -7, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(0.5, -8.5, 0.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Little smile
+  ctx.strokeStyle = '#8B6914';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(-4, -4, 3, 0.2, Math.PI - 0.2);
+  ctx.stroke();
+
+  // Sparkle
+  const sparkle = Math.sin(Date.now() / 200 + b.x) * 0.5 + 0.5;
+  ctx.fillStyle = `rgba(255,255,200,${sparkle})`;
+  ctx.beginPath();
+  ctx.arc(-14, -10, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawVine(v, index) {
+  const sx = v.x - camX;
+  const topY = v.topY - camY;
+  const len = v.length;
+
+  // Calculate vine swing angle
+  let angle = 0;
+  if (gibbon.onVine && gibbon.vineIndex === index) {
+    angle = gibbon.vineAngle;
+  } else {
+    // Gentle idle sway
+    angle = Math.sin(Date.now() / 1000 + v.x * 0.1) * 0.1;
+  }
+
+  const bottomX = sx + Math.sin(angle) * len;
+  const bottomY = topY + Math.cos(angle) * len;
+
+  // Helper: get point along the vine at fraction t (0=top, 1=bottom)
+  function vinePoint(t) {
+    return {
+      x: sx + Math.sin(angle) * len * t,
+      y: topY + Math.cos(angle) * len * t,
+    };
+  }
+
+  // Vine rope
+  ctx.strokeStyle = '#3a7a2a';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(sx, topY);
+  ctx.lineTo(bottomX, bottomY);
+  ctx.stroke();
+
+  // Second thinner vine strand
+  ctx.strokeStyle = '#2a6a1a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(sx + 2, topY);
+  ctx.lineTo(bottomX + 2, bottomY);
+  ctx.stroke();
+
+  // Leaves along the vine - positioned on the rope
+  ctx.fillStyle = '#4aaa3a';
+  for (let i = 0; i < 4; i++) {
+    const t = (i + 1) / 5;
+    const p = vinePoint(t);
+    const side = (i % 2 === 0 ? 1 : -1);
+    // Offset perpendicular to the vine direction
+    const perpX = Math.cos(angle) * side * 7;
+    const perpY = -Math.sin(angle) * side * 7;
+    ctx.save();
+    ctx.translate(p.x + perpX, p.y + perpY);
+    ctx.rotate(angle + side * 0.5);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Grab point circle at bottom (glows when nearby)
+  const dx = gibbon.x - v.x;
+  const dy = gibbon.y - (v.topY + len);
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 60 && !gibbon.onVine) {
+    ctx.fillStyle = 'rgba(255,255,100,0.3)';
+    ctx.beginPath();
+    ctx.arc(bottomX, bottomY, 15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Store bottom position for collision
+  v.bottomX = v.x + Math.sin(angle) * len;
+  v.bottomY = v.topY + Math.cos(angle) * len;
+}
+
+function drawExitPortal(ex, ey) {
+  const sx = ex - camX;
+  const sy = ey - camY;
+  const t = Date.now() / 500;
+  // Glowing portal
+  ctx.save();
+  ctx.globalAlpha = 0.3 + Math.sin(t) * 0.15;
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.arc(sx, sy - 15, 30, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.6 + Math.sin(t * 1.5) * 0.2;
+  ctx.fillStyle = '#FFA500';
+  ctx.beginPath();
+  ctx.arc(sx, sy - 15, 18, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // Star
+  ctx.fillStyle = '#FFE';
+  ctx.font = '24px serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('⭐', sx, sy - 8);
+  ctx.restore();
+}
+
+// ============================================================
+// MAZE DRAWING
+// ============================================================
+
+function drawMaze() {
+  const cs = level.cellSize;
+  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetY = (750 - level.grid.length * cs) / 2;
+  camX = -offsetX;
+  camY = -offsetY;
+
+  // Helper to check if a neighbor cell is a wall
+  function isW(r, c) {
+    if (r < 0 || r >= level.grid.length || c < 0 || c >= level.grid[0].length) return true;
+    return level.grid[r][c] === 1;
+  }
+
+  for (let r = 0; r < level.grid.length; r++) {
+    for (let c = 0; c < level.grid[r].length; c++) {
+      const sx = c * cs + offsetX;
+      const sy = r * cs + offsetY;
+      if (level.grid[r][c] === 1) {
+        // Dense jungle wall - layered look
+        // Base dark green
+        ctx.fillStyle = '#0d3d0d';
+        ctx.fillRect(sx, sy, cs, cs);
+
+        // Use a seeded random based on position for consistent details
+        const seed = r * 31 + c * 17;
+
+        // Thick foliage layers
+        ctx.fillStyle = '#1a5a1a';
+        ctx.beginPath();
+        ctx.arc(sx + cs/2, sy + cs/2, cs/2 + 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#247a24';
+        ctx.beginPath();
+        ctx.arc(sx + cs * 0.35, sy + cs * 0.4, cs * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#2e8a2e';
+        ctx.beginPath();
+        ctx.arc(sx + cs * 0.65, sy + cs * 0.55, cs * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Highlights
+        ctx.fillStyle = '#3a9a3a';
+        ctx.beginPath();
+        ctx.arc(sx + cs * 0.3, sy + cs * 0.3, cs * 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx + cs * 0.7, sy + cs * 0.35, cs * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Shadow edges where path meets wall (gives depth)
+        if (!isW(r, c-1)) {
+          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.fillRect(sx, sy, 4, cs);
+        }
+        if (!isW(r, c+1)) {
+          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.fillRect(sx + cs - 4, sy, 4, cs);
+        }
+        if (!isW(r-1, c)) {
+          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.fillRect(sx, sy, cs, 4);
+        }
+        if (!isW(r+1, c)) {
+          ctx.fillStyle = 'rgba(0,0,0,0.25)';
+          ctx.fillRect(sx, sy + cs - 4, cs, 4);
+        }
+      } else {
+        // Path - sandy jungle floor
+        ctx.fillStyle = '#9B8365';
+        ctx.fillRect(sx, sy, cs, cs);
+        // Subtle texture
+        ctx.fillStyle = '#A89070';
+        ctx.fillRect(sx + 3, sy + 3, cs - 6, cs - 6);
+        // Small pebbles/details
+        const seed = r * 31 + c * 17;
+        ctx.fillStyle = '#8B7355';
+        ctx.beginPath();
+        ctx.arc(sx + (seed % 20) + 10, sy + ((seed * 7) % 20) + 10, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Exit marker
+      if (level.grid[r][c] === 3) {
+        const t = Date.now() / 400;
+        ctx.fillStyle = `rgba(255,215,0,${0.3 + Math.sin(t) * 0.2})`;
+        ctx.fillRect(sx, sy, cs, cs);
+        ctx.fillStyle = '#FFE';
+        ctx.font = '20px serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🌟', sx + cs/2, sy + cs/2 + 6);
+      }
+    }
+  }
+}
+
+function drawMazeFruit(f) {
+  if (f.collected) return;
+  const cs = level.cellSize;
+  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetY = (750 - level.grid.length * cs) / 2;
+  const sx = f.x * cs + offsetX + cs/2;
+  const sy = f.y * cs + offsetY + cs/2 + Math.sin(Date.now() / 300 + f.x * 7) * 3;
+
+  ctx.font = '20px serif';
+  ctx.textAlign = 'center';
+  if (f.type === 'mango') {
+    ctx.fillText('🥭', sx, sy + 6);
+  } else {
+    ctx.fillText('🥥', sx, sy + 6);
+  }
+}
+
+function updateSnake(s) {
+  const cs = level.cellSize;
+  const spd = s.speed * 40; // pixels per frame (slower snakes)
+
+  // Move toward target
+  const dx = s.targetX - s.pixelX;
+  const dy = s.targetY - s.pixelY;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  if (dist < spd) {
+    // Reached target cell, pick next
+    s.pixelX = s.targetX;
+    s.pixelY = s.targetY;
+    s.cellIndex += s.moveDir;
+    // Bounce at ends
+    if (s.cellIndex >= s.cells.length - 1) { s.cellIndex = s.cells.length - 1; s.moveDir = -1; }
+    if (s.cellIndex <= 0) { s.cellIndex = 0; s.moveDir = 1; }
+    const next = s.cells[s.cellIndex];
+    s.targetX = next.x * cs + cs / 2;
+    s.targetY = next.y * cs + cs / 2;
+  } else {
+    s.pixelX += (dx / dist) * spd;
+    s.pixelY += (dy / dist) * spd;
+  }
+
+  // Update current position for collision (in cell coords)
+  s.currentX = s.pixelX / cs - 0.5;
+  s.currentY = s.pixelY / cs - 0.5;
+}
+
+function drawSnake(s) {
+  const cs = level.cellSize;
+  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetY = (750 - level.grid.length * cs) / 2;
+
+  updateSnake(s);
+
+  const sx = s.pixelX + offsetX;
+  const sy = s.pixelY + offsetY;
+
+  // Figure out which way the snake is heading
+  const hdx = s.targetX - s.pixelX;
+  const hdy = s.targetY - s.pixelY;
+  const angle = Math.atan2(hdy, hdx);
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(angle);
+
+  // Body - wavy segments trailing behind the head
+  const t = Date.now() / 200;
+  for (let i = 6; i >= 1; i--) {
+    const wave = Math.sin(t + i * 0.9) * 3;
+    const bx = -i * 5;
+    const size = 5 - i * 0.3;
+    // Body color - green with pattern
+    ctx.fillStyle = i % 2 === 0 ? '#2d8a2d' : '#45a845';
+    ctx.beginPath();
+    ctx.arc(bx, wave, Math.max(size, 2), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Tail tip
+  ctx.fillStyle = '#2d8a2d';
+  ctx.beginPath();
+  ctx.moveTo(-32, Math.sin(t + 6) * 3);
+  ctx.lineTo(-38, Math.sin(t + 7) * 4 - 2);
+  ctx.lineTo(-36, Math.sin(t + 7) * 4);
+  ctx.fill();
+
+  // Head
+  ctx.fillStyle = '#1e6e1e';
+  ctx.beginPath();
+  ctx.ellipse(3, 0, 8, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Head pattern - lighter top
+  ctx.fillStyle = '#2d8a2d';
+  ctx.beginPath();
+  ctx.ellipse(2, -2, 6, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyes - menacing yellow
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.ellipse(6, -4, 3, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.ellipse(6, 4, 3, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Slit pupils
+  ctx.fillStyle = '#111';
+  ctx.beginPath();
+  ctx.ellipse(6.5, -4, 1, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(6.5, 4, 1, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Forked tongue
+  const tongueOut = Math.sin(Date.now() / 150) * 0.5 + 0.5;
+  const tLen = 5 + tongueOut * 6;
+  ctx.strokeStyle = '#e33';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(10, 0);
+  ctx.lineTo(10 + tLen, 0);
+  ctx.stroke();
+  // Fork
+  ctx.beginPath();
+  ctx.moveTo(10 + tLen, 0);
+  ctx.lineTo(10 + tLen + 3, -3);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(10 + tLen, 0);
+  ctx.lineTo(10 + tLen + 3, 3);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// ============================================================
+// PLATFORM LEVEL UPDATE
+// ============================================================
+
+function updatePlatformLevel() {
+  // ---- VINE SWINGING ----
+  if (gibbon.onVine) {
+    const v = level.vines[gibbon.vineIndex];
+    // Pendulum physics - full 360 allowed!
+    const grav = 0.002;
+    gibbon.vineAngVel += -grav * Math.sin(gibbon.vineAngle);
+    gibbon.vineAngVel *= 0.998; // very little damping
+    // Player can push the swing hard with left/right
+    if (keys['ArrowLeft'] || keys['KeyA']) { gibbon.vineAngVel -= 0.004; gibbon.facing = -1; }
+    if (keys['ArrowRight'] || keys['KeyD']) { gibbon.vineAngVel += 0.004; gibbon.facing = 1; }
+    gibbon.vineAngle += gibbon.vineAngVel;
+    // No clamping! Let it go full 360!
+
+    // Position gibbon at end of vine
+    gibbon.x = v.x + Math.sin(gibbon.vineAngle) * v.length;
+    gibbon.y = v.topY + Math.cos(gibbon.vineAngle) * v.length;
+
+    // Let go with Space or jump
+    if (keys['Space'] || keys['ArrowUp'] || keys['KeyW']) {
+      gibbon.onVine = false;
+      // Big fling velocity based on swing
+      gibbon.vx = gibbon.vineAngVel * v.length * 1.0;
+      gibbon.vy = -Math.abs(gibbon.vineAngVel) * v.length * 0.6 - 4;
+      gibbon.vineIndex = -1;
+      keys['Space'] = false;
+    }
+    return updatePlatformLevelAfterMove();
+  }
+
+  // ---- NORMAL MOVEMENT ----
+  // Horizontal movement
+  if (keys['ArrowLeft'] || keys['KeyA']) {
+    gibbon.vx = -gibbon.speed;
+    gibbon.facing = -1;
+  } else if (keys['ArrowRight'] || keys['KeyD']) {
+    gibbon.vx = gibbon.speed;
+    gibbon.facing = 1;
+  } else {
+    gibbon.vx *= 0.85;
+  }
+
+  // Jump
+  if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && gibbon.onGround) {
+    gibbon.vy = gibbon.jumpPower;
+    gibbon.onGround = false;
+  }
+
+  // Gravity
+  gibbon.vy += gibbon.gravity;
+
+  // Move X
+  gibbon.x += gibbon.vx;
+
+  // Collide X with platforms
+  for (const p of level.platforms) {
+    if (gibbon.x + 12 > p.x && gibbon.x - 12 < p.x + p.w &&
+        gibbon.y + 28 > p.y && gibbon.y - 20 < p.y + p.h) {
+      if (gibbon.vx > 0) gibbon.x = p.x - 12;
+      else if (gibbon.vx < 0) gibbon.x = p.x + p.w + 12;
+      gibbon.vx = 0;
+    }
+  }
+
+  // Move Y
+  gibbon.y += gibbon.vy;
+  gibbon.onGround = false;
+
+  // Collide Y with platforms
+  for (const p of level.platforms) {
+    if (gibbon.x + 12 > p.x && gibbon.x - 12 < p.x + p.w &&
+        gibbon.y + 28 > p.y && gibbon.y - 20 < p.y + p.h) {
+      if (gibbon.vy > 0) {
+        gibbon.y = p.y - 28;
+        gibbon.vy = 0;
+        gibbon.onGround = true;
+      } else if (gibbon.vy < 0) {
+        gibbon.y = p.y + p.h + 20;
+        gibbon.vy = 0;
+      }
+    }
+  }
+
+  // Auto-grab vines when touching them
+  if (!gibbon.onVine && !gibbon.onGround) {
+    for (let i = 0; i < level.vines.length; i++) {
+      const v = level.vines[i];
+      const grabX = v.x;
+      const grabY = v.topY + v.length;
+      const dx = gibbon.x - grabX;
+      const dy = gibbon.y - grabY;
+      if (Math.sqrt(dx * dx + dy * dy) < 55) {
+        gibbon.onVine = true;
+        gibbon.vineIndex = i;
+        gibbon.vineLength = v.length;
+        // Calculate current angle from gibbon position
+        gibbon.vineAngle = Math.atan2(gibbon.x - v.x, gibbon.y - v.topY);
+        // Convert momentum into angular velocity
+        gibbon.vineAngVel = gibbon.vx * 0.015;
+        gibbon.vx = 0;
+        gibbon.vy = 0;
+        break;
+      }
+    }
+  }
+
+  updatePlatformLevelAfterMove();
+}
+
+function updatePlatformLevelAfterMove() {
+  // Collect bananas
+  for (const b of level.bananas) {
+    if (!b.collected) {
+      const dx = gibbon.x - b.x;
+      const dy = gibbon.y - b.y;
+      if (Math.sqrt(dx*dx + dy*dy) < 25) {
+        b.collected = true;
+        score += 10;
+        showMessage('+10!');
+      }
+    }
+  }
+
+  // Fall off screen = restart level
+  if (gibbon.y > level.worldHeight + 100) {
+    showMessage('Oops! Try again!');
+    gibbon.reset(level.startX, level.startY);
+  }
+
+  // Clamp to world bounds
+  if (gibbon.x < 15) gibbon.x = 15;
+  if (gibbon.x > level.worldWidth - 15) gibbon.x = level.worldWidth - 15;
+
+  // Check exit
+  const dx = gibbon.x - level.exitX;
+  const dy = gibbon.y - level.exitY;
+  if (Math.sqrt(dx*dx + dy*dy) < 40) {
+    completeLevel();
+  }
+
+  // Camera
+  camX += (gibbon.x - 500 - camX) * 0.08;
+  camY += (gibbon.y - 375 - camY) * 0.06;
+  if (camX < 0) camX = 0;
+  if (camX > level.worldWidth - 1000) camX = level.worldWidth - 1000;
+  if (camY > 0) camY = 0;
+}
+
+// ============================================================
+// MAZE LEVEL UPDATE
+// ============================================================
+
+function updateMazeLevel() {
+  const cs = level.cellSize;
+  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetY = (750 - level.grid.length * cs) / 2;
+
+  let moveX = 0, moveY = 0;
+  const mSpeed = 2.5;
+  if (keys['ArrowLeft'] || keys['KeyA']) { moveX = -mSpeed; gibbon.facing = -1; }
+  if (keys['ArrowRight'] || keys['KeyD']) { moveX = mSpeed; gibbon.facing = 1; }
+  if (keys['ArrowUp'] || keys['KeyW']) { moveY = -mSpeed; }
+  if (keys['ArrowDown'] || keys['KeyS']) { moveY = mSpeed; }
+
+  gibbon.vx = moveX;
+  gibbon.vy = moveY;
+
+  const half = 15; // collision half-size (cell is 40, so 15 gives 5px gap to walls)
+
+  // Check if a point's cell is a wall
+  function isWall(col, row) {
+    if (row < 0 || row >= level.grid.length || col < 0 || col >= level.grid[0].length) return true;
+    return level.grid[row][col] === 1;
+  }
+
+  // Check if a box overlaps any wall cell
+  function hitsWall(cx, cy) {
+    const c1 = Math.floor((cx - half) / cs);
+    const c2 = Math.floor((cx + half) / cs);
+    const r1 = Math.floor((cy - half) / cs);
+    const r2 = Math.floor((cy + half) / cs);
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        if (isWall(c, r)) return true;
+      }
+    }
+    return false;
+  }
+
+  // Try move X
+  if (moveX !== 0) {
+    const newX = gibbon.x + moveX;
+    if (!hitsWall(newX, gibbon.y)) {
+      gibbon.x = newX;
+    } else {
+      // Slide up against the wall
+      if (moveX > 0) {
+        const wallCol = Math.floor((gibbon.x + half) / cs) + 1;
+        gibbon.x = wallCol * cs - half - 1;
+      } else {
+        const wallCol = Math.floor((gibbon.x - half) / cs);
+        gibbon.x = (wallCol + 1) * cs + half + 1;
+      }
+    }
+  }
+
+  // Try move Y
+  if (moveY !== 0) {
+    const newY = gibbon.y + moveY;
+    if (!hitsWall(gibbon.x, newY)) {
+      gibbon.y = newY;
+    } else {
+      // Slide up against the wall
+      if (moveY > 0) {
+        const wallRow = Math.floor((gibbon.y + half) / cs) + 1;
+        gibbon.y = wallRow * cs - half - 1;
+      } else {
+        const wallRow = Math.floor((gibbon.y - half) / cs);
+        gibbon.y = (wallRow + 1) * cs + half + 1;
+      }
+    }
+  }
+
+  // Safety: if somehow inside a wall, push to nearest open cell center
+  if (hitsWall(gibbon.x, gibbon.y)) {
+    const col = Math.round(gibbon.x / cs - 0.5);
+    const row = Math.round(gibbon.y / cs - 0.5);
+    // Search nearby cells for an open one
+    for (let dist = 0; dist < 5; dist++) {
+      for (let dr = -dist; dr <= dist; dr++) {
+        for (let dc = -dist; dc <= dist; dc++) {
+          if (!isWall(col + dc, row + dr)) {
+            gibbon.x = (col + dc) * cs + cs / 2;
+            gibbon.y = (row + dr) * cs + cs / 2;
+            dist = 99; dr = 99; dc = 99; // break all loops
+          }
+        }
+      }
+    }
+  }
+
+  gibbon.onGround = true; // Always "on ground" in maze for walk animation
+
+  // Collect fruits (gibbon pos is grid-local, no offset needed)
+  for (const f of level.fruits) {
+    if (!f.collected) {
+      const fx = f.x * cs + cs/2;
+      const fy = f.y * cs + cs/2;
+      const fdx = gibbon.x - fx;
+      const fdy = gibbon.y - fy;
+      if (Math.sqrt(fdx*fdx + fdy*fdy) < 22) {
+        f.collected = true;
+        score += 15;
+        showMessage('+15!');
+      }
+    }
+  }
+
+  // Snake collision (use pixel positions directly)
+  for (const s of level.snakes) {
+    if (s.pixelX === undefined) continue;
+    const sdx = gibbon.x - s.pixelX;
+    const sdy = gibbon.y - s.pixelY;
+    if (Math.sqrt(sdx*sdx + sdy*sdy) < 25) {
+      showMessage('Snake! Back to start!');
+      gibbon.x = level.startX;
+      gibbon.y = level.startY;
+    }
+  }
+
+  // Check exit (already grid-local)
+  const edx = gibbon.x - level.exitX;
+  const edy = gibbon.y - level.exitY;
+  if (Math.sqrt(edx*edx + edy*edy) < 25) {
+    completeLevel();
+  }
+}
+
+// ============================================================
+// GAME FLOW
+// ============================================================
+
+function completeLevel() {
+  currentLevel++;
+  if (currentLevel >= levels.length) {
+    gameState = 'gameWin';
+  } else {
+    gameState = 'levelComplete';
+    levelTimer = 120; // 2 seconds at 60fps
+  }
+}
+
+function showMessage(text) {
+  messageText = text;
+  messageTimer = 60;
+}
+
+function startGame() {
+  score = 0;
+  currentLevel = 0;
+  loadLevel(0);
+  gameState = 'playing';
+}
+
+// ============================================================
+// TITLE SCREEN
+// ============================================================
+
+function drawTitle() {
+  // Sky background with sunset colors
+  const sky = ctx.createLinearGradient(0, 0, 0, 750);
+  sky.addColorStop(0, '#FF7B54');
+  sky.addColorStop(0.3, '#FFB26B');
+  sky.addColorStop(0.5, '#FFD56B');
+  sky.addColorStop(0.7, '#87CEEB');
+  sky.addColorStop(1, '#2a7a2a');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1000, 750);
+
+  // Sun
+  ctx.fillStyle = '#FFE066';
+  ctx.beginPath();
+  ctx.arc(800, 120, 60, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 224, 102, 0.3)';
+  ctx.beginPath();
+  ctx.arc(800, 120, 85, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Distant mountains/hills
+  ctx.fillStyle = '#1a6a2a';
+  ctx.beginPath();
+  ctx.moveTo(0, 550);
+  ctx.quadraticCurveTo(150, 420, 300, 500);
+  ctx.quadraticCurveTo(450, 400, 550, 480);
+  ctx.quadraticCurveTo(700, 380, 850, 460);
+  ctx.quadraticCurveTo(950, 420, 1000, 480);
+  ctx.lineTo(1000, 750);
+  ctx.lineTo(0, 750);
+  ctx.closePath();
+  ctx.fill();
+
+  // Jungle floor
+  ctx.fillStyle = '#0d4a12';
+  ctx.beginPath();
+  ctx.moveTo(0, 580);
+  ctx.quadraticCurveTo(200, 550, 400, 570);
+  ctx.quadraticCurveTo(600, 540, 800, 560);
+  ctx.quadraticCurveTo(900, 550, 1000, 560);
+  ctx.lineTo(1000, 750);
+  ctx.lineTo(0, 750);
+  ctx.closePath();
+  ctx.fill();
+
+  // Tall jungle trees (background)
+  function titleTree(tx, ty, h, trunkW) {
+    // Trunk
+    ctx.fillStyle = '#5c3a1e';
+    ctx.fillRect(tx - trunkW/2, ty - h, trunkW, h);
+    // Canopy layers
+    const greens = ['#1a8a2a','#2a9a3a','#3aaa4a'];
+    for (let j = 0; j < 3; j++) {
+      ctx.fillStyle = greens[j];
+      ctx.beginPath();
+      ctx.ellipse(tx, ty - h - j * 20 + 10, 40 + j * 5, 28 - j * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  titleTree(80, 580, 200, 14);
+  titleTree(200, 570, 180, 12);
+  titleTree(380, 575, 220, 16);
+  titleTree(620, 560, 190, 12);
+  titleTree(780, 565, 210, 14);
+  titleTree(920, 555, 230, 16);
+
+
+  // Tropical leaves hanging from top
+  const leafColors = ['#1a8a2a','#2aaa3a','#3a9a3a','#1a7a1a'];
+  for (let i = 0; i < 12; i++) {
+    ctx.fillStyle = leafColors[i % leafColors.length];
+    ctx.beginPath();
+    const lx = i * 90 + 20;
+    ctx.ellipse(lx, 15, 45, 22, 0.3 + i * 0.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Flowers on the ground
+  const flowerColors = ['#FF69B4','#FF4500','#FFD700','#FF1493','#FFA500'];
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = flowerColors[i % flowerColors.length];
+    const fx = 60 + i * 130;
+    const fy = 610 + Math.sin(i) * 20;
+    for (let p = 0; p < 5; p++) {
+      ctx.beginPath();
+      const angle = p * Math.PI * 2 / 5;
+      ctx.ellipse(fx + Math.cos(angle) * 5, fy + Math.sin(angle) * 5, 4, 7, angle, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#FFD700';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // A parrot on a branch
+  ctx.save();
+  ctx.translate(160, 400);
+  ctx.fillStyle = '#FF2200';
+  ctx.beginPath(); ctx.ellipse(0, 0, 8, 10, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#0066FF';
+  ctx.beginPath(); ctx.ellipse(-5, 6, 6, 10, -0.3, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath(); ctx.ellipse(6, -4, 4, 3, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#FF8800';
+  ctx.beginPath(); ctx.moveTo(10, -4); ctx.lineTo(14, -3); ctx.lineTo(10, -2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(8, -5, 1.5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(8.5, -5.5, 0.6, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+
+  // A butterfly
+  ctx.save();
+  const bTime = Date.now() / 500;
+  ctx.translate(700 + Math.sin(bTime) * 30, 450 + Math.cos(bTime * 0.7) * 20);
+  const wingFlap = Math.sin(Date.now() / 80) * 0.4;
+  ctx.fillStyle = '#FF69B4';
+  ctx.beginPath(); ctx.ellipse(-6, 0, 6 * Math.abs(Math.cos(wingFlap)), 8, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(6, 0, 6 * Math.abs(Math.cos(wingFlap)), 8, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#333';
+  ctx.fillRect(-1, -4, 2, 8);
+  ctx.restore();
+
+  // Title
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 52px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = '#5a3a1a';
+  ctx.lineWidth = 4;
+  ctx.strokeText('The Gibbon', 500, 160);
+  ctx.fillText('The Gibbon', 500, 160);
+  ctx.strokeText('Jungle Rush', 500, 225);
+  ctx.fillText('Jungle Rush', 500, 225);
+
+  // Draw the gibbon in the middle
+  ctx.save();
+  gibbon.x = 500;
+  gibbon.y = 360;
+  gibbon.vx = 0;
+  gibbon.onGround = true;
+  gibbon.walkFrame = 0;
+  gibbon.armAngle = 0;
+  gibbon.facing = 1;
+  gibbon.draw(0, 0);
+  ctx.restore();
+
+  // Speech bubble from gibbon
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(560, 310);
+  ctx.quadraticCurveTo(540, 310, 540, 280);
+  ctx.quadraticCurveTo(540, 250, 600, 250);
+  ctx.lineTo(720, 250);
+  ctx.quadraticCurveTo(740, 250, 740, 280);
+  ctx.quadraticCurveTo(740, 310, 700, 310);
+  ctx.lineTo(580, 310);
+  ctx.lineTo(540, 340);
+  ctx.lineTo(570, 310);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#333';
+  ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Hello! Nice to meet you!', 640, 286);
+
+  // Instructions
+  ctx.fillStyle = '#fff';
+  ctx.font = '22px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText('Press SPACE to Play!', 500, 470);
+
+  ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillStyle = '#cfc';
+  ctx.fillText('Arrow Keys / WASD to move  •  Space to jump', 500, 520);
+
+  // Blinking prompt
+  if (Math.sin(Date.now() / 400) > 0) {
+    ctx.fillStyle = '#FFD700';
+    ctx.font = '18px "Comic Sans MS", cursive, sans-serif';
+    ctx.fillText('▼ ▼ ▼', 500, 555);
+  }
+
+  if (keys['Space']) {
+    startGame();
+  }
+}
+
+// ============================================================
+// WIN / LEVEL COMPLETE SCREENS
+// ============================================================
+
+function drawLevelComplete() {
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0, 0, 1000, 750);
+
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 42px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Level Complete!', 500, 250);
+
+  ctx.fillStyle = '#fff';
+  ctx.font = '24px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(`Score: ${score}`, 500, 310);
+
+  const nextName = currentLevel < levels.length ? levels[currentLevel].name : '';
+  ctx.fillStyle = '#cfc';
+  ctx.font = '20px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(`Next: ${nextName}`, 500, 360);
+
+  levelTimer--;
+  if (levelTimer <= 0) {
+    loadLevel(currentLevel);
+    gameState = 'playing';
+  }
+}
+
+function drawGameWin() {
+  // Celebration background
+  const grd = ctx.createLinearGradient(0, 0, 0, 750);
+  grd.addColorStop(0, '#1a0a4e');
+  grd.addColorStop(1, '#4a1a7e');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, 1000, 750);
+
+  // Confetti
+  const t = Date.now() / 100;
+  for (let i = 0; i < 30; i++) {
+    const cx = (i * 73 + t * 2) % 1000;
+    const cy = (i * 47 + t * 3) % 750;
+    ctx.fillStyle = ['#f44','#4f4','#44f','#ff4','#f4f','#4ff'][i % 6];
+    ctx.fillRect(cx, cy, 6, 6);
+  }
+
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 48px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('YOU WIN!', 500, 200);
+
+  ctx.fillStyle = '#fff';
+  ctx.font = '28px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(`Final Score: ${score}`, 500, 280);
+
+  // Draw happy gibbon
+  gibbon.x = 500; gibbon.y = 400;
+  gibbon.vx = 3; gibbon.onGround = true;
+  gibbon.walkFrame += 0.15;
+  gibbon.armAngle = Math.sin(gibbon.walkFrame * 3) * 0.8;
+  gibbon.facing = 1;
+  gibbon.draw(0, 0);
+
+  ctx.fillStyle = '#cfc';
+  ctx.font = '20px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText('The gibbon is home safe! Press SPACE to play again', 500, 520);
+
+  if (keys['Space']) {
+    gameState = 'title';
+    keys['Space'] = false;
+  }
+}
+
+// ============================================================
+// HUD
+// ============================================================
+
+function drawHUD() {
+  // Score
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillRect(10, 10, 160, 40);
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 22px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Score: ${score}`, 22, 38);
+
+  // Level name
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillRect(820, 10, 170, 40);
+  ctx.fillStyle = '#fff';
+  ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(`${level.name}`, 980, 28);
+  ctx.fillText(`Level ${currentLevel + 1}/${levels.length}`, 980, 46);
+
+  // Floating message
+  if (messageTimer > 0) {
+    messageTimer--;
+    ctx.globalAlpha = messageTimer / 60;
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 28px "Comic Sans MS", cursive, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(messageText, 500, 100 - (60 - messageTimer));
+    ctx.globalAlpha = 1;
+  }
+}
+
+// ============================================================
+// MAIN GAME LOOP
+// ============================================================
+
+function gameLoop() {
+  ctx.clearRect(0, 0, 1000, 750);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, 1000, 750);
+  ctx.clip();
+
+  if (gameState === 'title') {
+    drawTitle();
+  } else if (gameState === 'playing') {
+    if (level.type === 'platform') {
+      updatePlatformLevel();
+      drawBackground();
+      drawClouds();
+      // Draw trees behind
+      for (const t of level.trees) drawTree(t.x, t.y, t.h);
+      // Draw platforms
+      for (const p of level.platforms) drawPlatform(p);
+      // Draw vines (behind gibbon)
+      for (let i = 0; i < level.vines.length; i++) drawVine(level.vines[i], i);
+      // Draw bananas
+      for (const b of level.bananas) drawBanana(b);
+      // Draw exit
+      drawExitPortal(level.exitX, level.exitY);
+      // Draw gibbon
+      gibbon.draw(camX, camY);
+    } else if (level.type === 'maze') {
+      updateMazeLevel();
+      drawBackground();
+      drawMaze();
+      // Draw fruits
+      for (const f of level.fruits) drawMazeFruit(f);
+      // Draw snakes
+      for (const s of level.snakes) drawSnake(s);
+      // Draw gibbon
+      gibbon.draw(camX, camY);
+    }
+    drawHUD();
+  } else if (gameState === 'levelComplete') {
+    // Keep drawing the level behind
+    if (level.type === 'platform') {
+      drawBackground();
+      drawClouds();
+      for (const t of level.trees) drawTree(t.x, t.y, t.h);
+      for (const p of level.platforms) drawPlatform(p);
+    } else {
+      drawBackground();
+      drawMaze();
+    }
+    drawLevelComplete();
+  } else if (gameState === 'gameWin') {
+    drawGameWin();
+  }
+
+  ctx.restore();
+  requestAnimationFrame(gameLoop);
+}
+
+// Start!
+gameLoop();
+</script>
+</body>
+</html>
