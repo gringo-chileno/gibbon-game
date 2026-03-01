@@ -122,6 +122,17 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
+// Tap on canvas = Space (for title/win screens and jumping)
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  keys['Space'] = true;
+  if (!musicStarted) { musicStarted = true; startMusic(0); }
+}, {passive: false});
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  keys['Space'] = false;
+}, {passive: false});
+
 // Touch controls (setup after music is defined)
 function setupTouchControls() {
   document.querySelectorAll('[data-key]').forEach(btn => {
@@ -2615,7 +2626,7 @@ function drawTitle() {
   // Instructions
   ctx.fillStyle = '#fff';
   ctx.font = '22px "Comic Sans MS", cursive, sans-serif';
-  ctx.fillText('Press SPACE to Play!', 500, 470);
+  ctx.fillText('Press SPACE or Tap to Play!', 500, 470);
 
   ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
   ctx.fillStyle = '#cfc';
@@ -2698,7 +2709,7 @@ function drawGameWin() {
 
   ctx.fillStyle = '#cfc';
   ctx.font = '20px "Comic Sans MS", cursive, sans-serif';
-  ctx.fillText('The gibbon is home safe! Press SPACE to play again', 500, 520);
+  ctx.fillText('The gibbon is home safe! Press SPACE or Tap to play again', 500, 520);
 
   if (keys['Space']) {
     gameState = 'title';
