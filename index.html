@@ -174,7 +174,7 @@ let gameState = 'title';
 
 // Bumped every time the game changes, and shown in the corner of the title
 // screen so you can check an iPad is running the newest version.
-const GAME_VERSION = 'v5'; // title, playing, levelComplete, gameWin, gameOver
+const GAME_VERSION = 'v7'; // title, playing, levelComplete, gameWin, gameOver
 
 // Gibbons to play as - picked on the title screen with the arrow buttons.
 // The rainbow one stays secret until you beat every level.
@@ -1496,6 +1496,7 @@ const levels = [
     enemies: [
       {type:'jaguar', x:700, y:458, minX:570, maxX:860, speed:1.3},
       {type:'jaguar', x:1600, y:458, minX:1470, maxX:1800, speed:1.5},
+      {type:'gorilla', x:1180, y:408, minX:1120, maxX:1260, speed:0.8},
       {type:'lion',   x:2500, y:448, minX:2410, maxX:2700, speed:1.2},
     ],
     powerups: [
@@ -1578,6 +1579,7 @@ const levels = [
     enemies: [
       {type:'jaguar', x:900, y:428, minX:830, maxX:1070, speed:1.5},
       {type:'lion',   x:1620, y:428, minX:1550, maxX:1810, speed:1.3},
+      {type:'gorilla', x:2440, y:418, minX:2370, maxX:2510, speed:0.9},
       {type:'jaguar', x:3800, y:328, minX:3730, maxX:3970, speed:1.7},
     ],
     powerups: [
@@ -1628,7 +1630,7 @@ const levels = [
   // Level 25: The Great Jungle Finale
   createPlatformLevel({
     name: "Level 25",
-    hint: "Last one! Watch out for the lions!",
+    hint: "Last one! Watch out for the lions and the big gorilla!",
     startX: 60, startY: 420,
     exitX: 5000, exitY: 220,
     worldWidth: 5300,
@@ -1667,7 +1669,7 @@ const levels = [
       {type:'jaguar', x:2200, y:418, minX:2130, maxX:2390, speed:1.8},
       {type:'lion',   x:2980, y:398, minX:2910, maxX:3170, speed:1.5},
       {type:'jaguar', x:3760, y:368, minX:3690, maxX:3950, speed:1.9},
-      {type:'lion',   x:4540, y:308, minX:4470, maxX:4710, speed:1.6},
+      {type:'gorilla', x:4540, y:308, minX:4470, maxX:4710, speed:1.1},
     ],
     powerups: [
       {x:1050, y:390}, {x:2620, y:350}, {x:4190, y:290},
@@ -1738,6 +1740,9 @@ function loadLevel(index) {
 
   // Animal Rush makes sure no level is ever empty
   if (animalMode) addWildAnimals(level, index);
+
+  // From Level 9 on there is a flag half way through to save your place
+  checkpoint = index >= FIRST_CHECKPOINT_LEVEL ? makeCheckpoint(level) : null;
 
   // Switch music track based on level
   // Track 0: bouncy jungle (levels 1-7)
@@ -2873,12 +2878,127 @@ const ANIMAL_CAUGHT = {
   lion: 'ROAR! Back to the start!',
   jaguar: 'The jaguar got you!',
   hawk: 'SCREECH! The hawk got you!',
+  gorilla: 'THUMP THUMP! The gorilla got you!',
 };
 const ANIMAL_BONKED = {
   lion: 'Got the lion! +25',
   jaguar: 'Got the jaguar! +25',
   hawk: 'Got the hawk! +25',
+  gorilla: 'Got the gorilla! +25',
 };
+
+// A big silverback gorilla. He knuckle-walks along the branch, and every few
+// seconds he stops to beat his chest. Slower than the cats, but much bigger.
+function drawGorilla(e) {
+  const walk = Math.sin(Date.now() / 170 + e.x) * 0.35;
+  const thumping = Math.sin(Date.now() / 1600 + e.x) > 0.8;
+  const beat = thumping ? Math.sin(Date.now() / 70) : 0;
+  const fur = '#4A4247';      // main coat
+  const dark = '#2A2429';     // limbs and shadow
+  const light = '#6E636B';    // arms, so they read against the body
+  const silver = '#A79CA4';   // the silverback saddle
+  const face = '#8A7A82';     // bare skin, light enough to see his face
+  const muzzle = '#A8969E';
+
+  ctx.save();
+  ctx.translate(e.x - camX, e.y - camY);
+  ctx.scale(e.dir, 1);
+  ctx.lineCap = 'round';
+
+  // Far arm, tucked behind the body
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(4, -8);
+  ctx.lineTo(6 - walk * 8, 17);
+  ctx.stroke();
+
+  // Short stumpy back legs
+  [[-18, walk], [-7, -walk]].forEach(([lx, a]) => {
+    ctx.save();
+    ctx.translate(lx, 4);
+    ctx.rotate(a * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 19);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Heavy barrel body
+  ctx.fillStyle = fur;
+  ctx.beginPath();
+  ctx.ellipse(-4, -2, 24, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The silver saddle that gives a silverback his name
+  ctx.fillStyle = silver;
+  ctx.beginPath();
+  ctx.ellipse(-8, -12, 15, 5, -0.16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Head - low, wide, and topped with a bony crest
+  ctx.fillStyle = fur;
+  ctx.beginPath();
+  ctx.ellipse(21, -19, 16, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(19, -32, 9, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Ear
+  ctx.fillStyle = dark;
+  ctx.beginPath();
+  ctx.arc(10, -20, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bare face
+  ctx.fillStyle = face;
+  ctx.beginPath();
+  ctx.ellipse(26, -16, 11, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Big jaw and muzzle
+  ctx.fillStyle = muzzle;
+  ctx.beginPath();
+  ctx.ellipse(29, -9, 9, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Heavy brow ridge
+  ctx.fillStyle = dark;
+  ctx.beginPath();
+  ctx.ellipse(25, -25, 11, 5, -0.12, 0, Math.PI * 2);
+  ctx.fill();
+  // Eyes
+  ctx.fillStyle = '#FFF6E0';
+  ctx.beginPath(); ctx.ellipse(23, -20, 3.6, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(32, -19, 3.6, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1A1216';
+  ctx.beginPath(); ctx.arc(24, -20, 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(33, -19, 1.9, 0, Math.PI * 2); ctx.fill();
+  // Nostrils and a grumpy mouth
+  ctx.fillStyle = '#2A1E24';
+  ctx.beginPath(); ctx.ellipse(28, -12, 1.6, 1.2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(33, -11, 1.6, 1.2, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2A1E24';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(24, -5);
+  ctx.quadraticCurveTo(29, -8, 35, -5);
+  ctx.stroke();
+
+  // Near arm - knuckles down on the branch, or up thumping his chest
+  const handX = thumping ? 10 : 15 + walk * 9;
+  const handY = thumping ? -4 + beat * 5 : 18;
+  ctx.strokeStyle = light;
+  ctx.lineWidth = 13;
+  ctx.beginPath();
+  ctx.moveTo(6, -6);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+  ctx.fillStyle = dark;
+  ctx.beginPath();
+  ctx.arc(handX, handY, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
 
 // A hungry hawk, wings beating as it hunts back and forth above the branches
 function drawHawk(e) {
@@ -2980,14 +3100,188 @@ function updateEnemies() {
     const dx = gibbon.x - e.x, dy = gibbon.y - e.y;
     if (Math.sqrt(dx*dx + dy*dy) < 32) {
       showMessage(ANIMAL_CAUGHT[e.type] || 'The jaguar got you!', 90);
-      gibbon.reset(level.startX, level.startY);
+      gibbon.reset(respawnX(), respawnY());
     }
   }
+}
+
+// ============================================================
+// CHECKPOINTS - from Level 9 on there is a flag half way through.
+// Touch it and the gibbon starts from the flag instead of the very
+// beginning, so one slip does not cost the whole level.
+// ============================================================
+
+const FIRST_CHECKPOINT_LEVEL = 8; // counting from 0, so this is "Level 9"
+let checkpoint = null; // {x, y, taken}
+
+// Walk the maze from start to exit and hand back the cells on the way.
+function mazePath(lv) {
+  const R = lv.grid.length, C = lv.grid[0].length;
+  let start = null, exit = null;
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    if (lv.grid[r][c] === 2) start = [c, r];
+    if (lv.grid[r][c] === 3) exit = [c, r];
+  }
+  if (!start || !exit) return [];
+  const prev = new Map();
+  const seen = new Set([start[0] + ',' + start[1]]);
+  const queue = [start];
+  let head = 0;
+  while (head < queue.length) {
+    const [c, r] = queue[head++];
+    if (c === exit[0] && r === exit[1]) break;
+    for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nc = c + dc, nr = r + dr;
+      if (nc < 0 || nc >= C || nr < 0 || nr >= R) continue;
+      if (lv.grid[nr][nc] === 1) continue;
+      const k = nc + ',' + nr;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      prev.set(k, [c, r]);
+      queue.push([nc, nr]);
+    }
+  }
+  const path = [];
+  let cur = exit;
+  while (cur) {
+    path.unshift(cur);
+    if (cur[0] === start[0] && cur[1] === start[1]) break;
+    cur = prev.get(cur[0] + ',' + cur[1]);
+  }
+  return path;
+}
+
+// Put the flag half way along the level - but never anywhere an animal
+// patrols, or you would have to walk into a lion to save your place.
+function makeCheckpoint(lv) {
+  if (lv.type === 'maze') {
+    const path = mazePath(lv);
+    if (path.length < 4) return null;
+    const cs = lv.cellSize;
+    // Cells a snake slithers over, plus one either side
+    const guarded = new Set();
+    for (const sn of lv.snakes) {
+      for (let i = -sn.range - 1; i <= sn.range + 1; i++) {
+        const c = sn.dir === 0 ? sn.x + i : sn.x;
+        const r = sn.dir === 1 ? sn.y + i : sn.y;
+        guarded.add(c + ',' + r);
+      }
+    }
+    const half = Math.floor(path.length / 2);
+    let pick = null;
+    for (let step = 0; step < path.length && !pick; step++) {
+      for (const i of [half - step, half + step]) {
+        if (i < 2 || i > path.length - 3) continue;
+        if (!guarded.has(path[i][0] + ',' + path[i][1])) { pick = path[i]; break; }
+      }
+    }
+    if (!pick) pick = path[half];
+    return { x: pick[0] * cs + cs / 2, y: pick[1] * cs + cs / 2, taken: false, maze: true };
+  }
+  // Platform level: the branch closest to the middle of the world that no
+  // animal walks over.
+  const mid = lv.worldWidth / 2;
+  const clear = cx => !lv.enemies.some(en =>
+    en.type !== 'hawk' && cx > en.minX - 55 && cx < en.maxX + 55);
+  let best = null, bestGap = Infinity;
+  // Never the very first or very last branch - those are the start and the exit
+  const middle = lv.platforms.slice(1, -1);
+  for (const pass of [true, false]) {
+    for (const pf of middle) {
+      if (pf.w < 40) continue;
+      const cx = pf.x + pf.w / 2;
+      if (pass && !clear(cx)) continue;
+      const gap = Math.abs(cx - mid);
+      if (gap < bestGap) { best = pf; bestGap = gap; }
+    }
+    if (best) break;
+  }
+  if (!best) return null;
+  return { x: best.x + best.w / 2, y: best.y - 30, taken: false, maze: false };
+}
+
+// Where the gibbon goes back to after a lion, a snake or a long fall.
+function respawnX() { return (checkpoint && checkpoint.taken) ? checkpoint.x : level.startX; }
+function respawnY() { return (checkpoint && checkpoint.taken) ? checkpoint.y : level.startY; }
+
+// Did the gibbon just reach the flag?
+function checkCheckpoint() {
+  if (!checkpoint || checkpoint.taken) return;
+  const dx = gibbon.x - checkpoint.x, dy = gibbon.y - checkpoint.y;
+  if (Math.sqrt(dx*dx + dy*dy) < 40) {
+    checkpoint.taken = true;
+    score += 10;
+    showMessage('Checkpoint! You start from here now. +10', 110);
+  }
+}
+
+// A flag on a pole: grey and drooping until you touch it, then bright
+// gold and flapping in the breeze.
+function drawCheckpoint() {
+  if (!checkpoint) return;
+  let sx, sy;
+  if (checkpoint.maze) {
+    const cs = level.cellSize;
+    sx = checkpoint.x + (VIEW_W - level.grid[0].length * cs) / 2;
+    sy = checkpoint.y + (750 - level.grid.length * cs) / 2;
+  } else {
+    sx = checkpoint.x - camX;
+    sy = checkpoint.y - camY;
+  }
+  const on = checkpoint.taken;
+  const wave = on ? Math.sin(Date.now() / 160) * 4 : 0;
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  // Glow once it is lit
+  if (on) {
+    ctx.fillStyle = 'rgba(255,215,0,0.18)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 26 + Math.sin(Date.now() / 300) * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Pole
+  ctx.strokeStyle = on ? '#C89B2A' : '#6A6A6A';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 22);
+  ctx.lineTo(0, -24);
+  ctx.stroke();
+
+  // Flag
+  ctx.fillStyle = on ? '#FFD700' : '#DCDCDC';
+  ctx.beginPath();
+  ctx.moveTo(2, -24);
+  ctx.quadraticCurveTo(20, -20 + wave, 30, -14);
+  ctx.quadraticCurveTo(18, -10 - wave, 2, -8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = on ? '#B8860B' : '#5A5A5A';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // A little banana on the flag
+  ctx.strokeStyle = on ? '#7A5A00' : '#6A6A6A';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(14, -16, 6, Math.PI * 0.15, Math.PI * 0.95);
+  ctx.stroke();
+
+  // Knob on top
+  ctx.fillStyle = on ? '#FFE87A' : '#6A6A6A';
+  ctx.beginPath();
+  ctx.arc(0, -26, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
 }
 
 function drawEnemy(e) {
   if (!e.alive) return;
   if (e.type === 'hawk') { drawHawk(e); return; }
+  if (e.type === 'gorilla') { drawGorilla(e); return; }
   const isLion = e.type === 'lion';
   const coat = isLion ? '#E8A93C' : '#E08A2A';
   const dark = isLion ? '#B87820' : '#B86A18';
@@ -3280,11 +3574,12 @@ function updatePlatformLevelAfterMove() {
   }
 
   checkPowerups();
+  checkCheckpoint();
 
   // Fall off screen = restart level
   if (gibbon.y > level.worldHeight + 100) {
     showMessage('Oops! Try again!');
-    gibbon.reset(level.startX, level.startY);
+    gibbon.reset(respawnX(), respawnY());
   }
 
   // Clamp to world bounds
@@ -3460,6 +3755,7 @@ function updateMazeLevel() {
   }
 
   checkPowerups();
+  checkCheckpoint();
 
   // Snake collision (use pixel positions directly)
   for (const s of level.snakes) {
@@ -3467,9 +3763,9 @@ function updateMazeLevel() {
     const sdx = gibbon.x - s.pixelX;
     const sdy = gibbon.y - s.pixelY;
     if (Math.sqrt(sdx*sdx + sdy*sdy) < 25) {
-      showMessage('Snake! Back to start!');
-      gibbon.x = level.startX;
-      gibbon.y = level.startY;
+      showMessage(checkpoint && checkpoint.taken ? 'Snake! Back to the flag!' : 'Snake! Back to start!');
+      gibbon.x = respawnX();
+      gibbon.y = respawnY();
     }
   }
 
@@ -4128,6 +4424,8 @@ function gameLoop() {
       // Draw power-ups and bananas
       for (const u of level.powerups) drawPowerup(u);
       for (const b of level.bananas) drawBanana(b);
+      // Draw the halfway flag
+      drawCheckpoint();
       // Draw the jungle cats
       for (const e of level.enemies) drawEnemy(e);
       // Draw exit
@@ -4144,6 +4442,8 @@ function gameLoop() {
       // Draw fruits and power-ups
       for (const f of level.fruits) drawMazeFruit(f);
       for (const u of level.powerups) drawPowerup(u);
+      // Draw the halfway flag
+      drawCheckpoint();
       // Draw snakes
       for (const s of level.snakes) drawSnake(s);
       // Draw thrown bananas
