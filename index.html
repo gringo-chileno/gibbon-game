@@ -179,7 +179,7 @@ let gameState = 'title'; // title, playing, levelComplete, gameWin, gameOver
 
 // Bumped every time the game changes, and shown in the corner of the title
 // screen so you can check an iPad is running the newest version.
-const GAME_VERSION = 'v8';
+const GAME_VERSION = 'v9';
 
 // Gibbons to play as - picked on the title screen with the arrow buttons.
 // The rainbow one stays secret until you beat every level.
@@ -948,42 +948,40 @@ const levels = [
   createPlatformLevel({
     name: "Level 7",
     startX: 60, startY: 470,
-    exitX: 4200, exitY: 180,
-    worldWidth: 4400,
+    exitX: 2640, exitY: 180,
+    worldWidth: 2680,
     platforms: [
       {x:0, y:550, w:100, h:22},
-      // vine gap
-      {x:800, y:400, w:50, h:14},
-      // vine gap
-      {x:1600, y:320, w:50, h:14},
-      // vine gap
-      {x:2400, y:260, w:50, h:14},
-      // vine gap
-      {x:3200, y:220, w:50, h:14},
-      // vine gap
-      {x:4000, y:220, w:200, h:22},
+      {x:520, y:400, w:180, h:14},
+      {x:1000, y:320, w:180, h:14},
+      {x:1480, y:260, w:180, h:14},
+      {x:1960, y:220, w:180, h:14},
+      {x:2440, y:220, w:200, h:22},
     ],
     bananas: [
-      {x:830, y:360}, {x:2430, y:220}, {x:4060, y:180},
+      {x:538, y:360},
+      {x:1498, y:220},
+      {x:2500, y:180},
     ],
     vines: [
-      {x:300, topY:300, length:160},
-      {x:550, topY:300, length:160},
-      {x:1100, topY:150, length:160},
-      {x:1350, topY:150, length:160},
-      {x:1900, topY:70, length:160},
-      {x:2150, topY:70, length:160},
-      {x:2700, topY:10, length:170},
-      {x:2950, topY:10, length:170},
-      {x:3500, topY:0, length:150},
-      {x:3750, topY:0, length:150},
+      {x:240, topY:300, length:160},
+      {x:380, topY:300, length:160},
+      {x:800, topY:150, length:160},
+      {x:900, topY:150, length:160},
+      {x:1280, topY:70, length:160},
+      {x:1380, topY:70, length:160},
+      {x:1760, topY:10, length:170},
+      {x:1860, topY:10, length:170},
+      {x:2240, topY:0, length:150},
+      {x:2340, topY:0, length:150},
     ],
     trees: [
-      {x:40,y:550,h:150}, {x:830,y:400,h:110},
-      {x:4060,y:220,h:120},
+      {x:26, y:550, h:150},
+      {x:538, y:400, h:110},
+      {x:2500, y:220, h:120},
     ],
     powerups: [
-      {x:2425, y:215},
+      {x:1495, y:215},
     ],
   }),
 
@@ -1103,32 +1101,32 @@ const levels = [
   createPlatformLevel({
     name: "Level 11",
     startX: 60, startY: 450,
-    exitX: 3600, exitY: 120,
-    worldWidth: 3800,
+    exitX: 2540, exitY: 120,
+    worldWidth: 2680,
     platforms: [
       {x:0, y:540, w:100, h:20},
-      // vine gap
-      {x:700, y:450, w:50, h:14},
-      // vine gap
-      {x:1400, y:380, w:50, h:14},
-      // vine gap
-      {x:2100, y:310, w:50, h:14},
-      // vine gap
-      {x:2800, y:240, w:50, h:14},
-      {x:3500, y:180, w:200, h:20},
+      {x:520, y:450, w:180, h:14},
+      {x:1000, y:380, w:180, h:14},
+      {x:1480, y:310, w:180, h:14},
+      {x:1960, y:240, w:180, h:14},
+      {x:2440, y:180, w:200, h:20},
     ],
     bananas: [
-      {x:730, y:410}, {x:2130, y:270}, {x:3560, y:140},
+      {x:541, y:410},
+      {x:1501, y:270},
+      {x:2500, y:140},
     ],
     vines: [
-      {x:350, topY:290, length:160},
-      {x:1050, topY:200, length:160},
-      {x:1750, topY:130, length:160},
-      {x:2450, topY:60, length:160},
-      {x:3150, topY:0, length:150},
+      {x:310, topY:290, length:160},
+      {x:850, topY:200, length:160},
+      {x:1330, topY:130, length:160},
+      {x:1810, topY:60, length:160},
+      {x:2290, topY:0, length:150},
     ],
     trees: [
-      {x:40,y:540,h:130}, {x:1430,y:380,h:100}, {x:3560,y:180,h:110},
+      {x:30, y:540, h:130},
+      {x:1021, y:380, h:100},
+      {x:2500, y:180, h:110},
     ],
   }),
 
@@ -1171,38 +1169,38 @@ const levels = [
   createPlatformLevel({
     name: "Level 13",
     startX: 60, startY: 200,
-    exitX: 4000, exitY: 400,
-    worldWidth: 4200,
+    exitX: 3040, exitY: 400,
+    worldWidth: 3180,
     platforms: [
       {x:0, y:300, w:120, h:20},
-      // vine gap
-      {x:700, y:400, w:55, h:14},
-      // vine gap
-      {x:1400, y:350, w:55, h:14},
-      // vine gap
-      {x:2100, y:430, w:55, h:14},
-      // vine gap
-      {x:2800, y:350, w:55, h:14},
-      // vine gap
-      {x:3500, y:280, w:55, h:14},
-      {x:3900, y:440, w:200, h:20},
+      {x:540, y:400, w:180, h:14},
+      {x:1020, y:350, w:180, h:14},
+      {x:1500, y:430, w:180, h:14},
+      {x:1980, y:350, w:180, h:14},
+      {x:2460, y:280, w:180, h:14},
+      {x:2940, y:440, w:200, h:20},
     ],
     bananas: [
-      {x:730, y:360}, {x:2130, y:390}, {x:3530, y:240},
+      {x:561, y:360},
+      {x:1521, y:390},
+      {x:2496, y:240},
     ],
     vines: [
-      {x:350, topY:50, length:160},
-      {x:1050, topY:150, length:160},
-      {x:1750, topY:100, length:160},
-      {x:2450, topY:180, length:160},
-      {x:3150, topY:100, length:160},
-      {x:3700, topY:30, length:160},
+      {x:330, topY:50, length:160},
+      {x:870, topY:150, length:160},
+      {x:1350, topY:100, length:160},
+      {x:1830, topY:180, length:160},
+      {x:2310, topY:100, length:160},
+      {x:2790, topY:30, length:160},
     ],
     trees: [
-      {x:50,y:300,h:120}, {x:730,y:400,h:100}, {x:2830,y:350,h:100}, {x:3960,y:440,h:120},
+      {x:39, y:300, h:120},
+      {x:561, y:400, h:100},
+      {x:2001, y:350, h:100},
+      {x:3000, y:440, h:120},
     ],
     powerups: [
-      {x:2128, y:385},
+      {x:1519, y:385},
     ],
   }),
 
@@ -1246,35 +1244,34 @@ const levels = [
   createPlatformLevel({
     name: "Level 15",
     startX: 60, startY: 450,
-    exitX: 4400, exitY: 100,
-    worldWidth: 4600,
+    exitX: 3020, exitY: 100,
+    worldWidth: 3160,
     platforms: [
       {x:0, y:540, w:100, h:20},
-      // vine gap
-      {x:750, y:420, w:50, h:14},
-      // vine gap
-      {x:1500, y:350, w:50, h:14},
-      // vine gap
-      {x:2250, y:280, w:50, h:14},
-      // vine gap
-      {x:3000, y:220, w:50, h:14},
-      // vine gap
-      {x:3750, y:170, w:50, h:14},
-      {x:4300, y:150, w:200, h:20},
+      {x:520, y:420, w:180, h:14},
+      {x:1000, y:350, w:180, h:14},
+      {x:1480, y:280, w:180, h:14},
+      {x:1960, y:220, w:180, h:14},
+      {x:2440, y:170, w:180, h:14},
+      {x:2920, y:150, w:200, h:20},
     ],
     bananas: [
-      {x:780, y:380}, {x:2280, y:240}, {x:4360, y:110},
+      {x:539, y:380},
+      {x:1499, y:240},
+      {x:2980, y:110},
     ],
     vines: [
-      {x:350, topY:290, length:160},
-      {x:1100, topY:170, length:160},
-      {x:1850, topY:100, length:160},
-      {x:2600, topY:30, length:160},
-      {x:3350, topY:0, length:150},
-      {x:4050, topY:0, length:150},
+      {x:310, topY:290, length:160},
+      {x:850, topY:170, length:160},
+      {x:1330, topY:100, length:160},
+      {x:1810, topY:30, length:160},
+      {x:2290, topY:0, length:150},
+      {x:2770, topY:0, length:150},
     ],
     trees: [
-      {x:40,y:540,h:140}, {x:780,y:420,h:100}, {x:4360,y:150,h:110},
+      {x:28, y:540, h:140},
+      {x:539, y:420, h:100},
+      {x:2980, y:150, h:110},
     ],
   }),
 
@@ -1320,41 +1317,39 @@ const levels = [
   createPlatformLevel({
     name: "Level 17",
     startX: 60, startY: 250,
-    exitX: 4800, exitY: 200,
-    worldWidth: 5000,
+    exitX: 3500, exitY: 200,
+    worldWidth: 3640,
     platforms: [
       {x:0, y:350, w:100, h:20},
-      // vine gap
-      {x:700, y:400, w:50, h:14},
-      // vine gap
-      {x:1400, y:320, w:50, h:14},
-      // vine gap
-      {x:2100, y:280, w:50, h:14},
-      // vine gap
-      {x:2800, y:350, w:50, h:14},
-      // vine gap
-      {x:3500, y:250, w:50, h:14},
-      // vine gap
-      {x:4200, y:200, w:50, h:14},
-      {x:4700, y:250, w:200, h:20},
+      {x:520, y:400, w:180, h:14},
+      {x:1000, y:320, w:180, h:14},
+      {x:1480, y:280, w:180, h:14},
+      {x:1960, y:350, w:180, h:14},
+      {x:2440, y:250, w:180, h:14},
+      {x:2920, y:200, w:180, h:14},
+      {x:3400, y:250, w:200, h:20},
     ],
     bananas: [
-      {x:730, y:360}, {x:2130, y:240}, {x:3530, y:210}, {x:4230, y:160},
+      {x:541, y:360},
+      {x:1501, y:240},
+      {x:2461, y:210},
+      {x:2949, y:160},
     ],
     vines: [
-      {x:350, topY:100, length:160},
-      {x:1050, topY:150, length:160},
-      {x:1750, topY:70, length:160},
-      {x:2450, topY:30, length:160},
-      {x:3150, topY:100, length:160},
-      {x:3850, topY:0, length:160},
-      {x:4450, topY:0, length:150},
+      {x:310, topY:100, length:160},
+      {x:850, topY:150, length:160},
+      {x:1330, topY:70, length:160},
+      {x:1810, topY:30, length:160},
+      {x:2290, topY:100, length:160},
+      {x:2770, topY:0, length:160},
+      {x:3250, topY:0, length:150},
     ],
     trees: [
-      {x:40,y:350,h:100}, {x:4760,y:250,h:110},
+      {x:30, y:350, h:100},
+      {x:3460, y:250, h:110},
     ],
     powerups: [
-      {x:2825, y:305},
+      {x:1977, y:305},
     ],
   }),
 
@@ -1400,35 +1395,34 @@ const levels = [
   createPlatformLevel({
     name: "Level 19",
     startX: 60, startY: 470,
-    exitX: 5200, exitY: 100,
-    worldWidth: 5400,
+    exitX: 3000, exitY: 100,
+    worldWidth: 3140,
     platforms: [
       {x:0, y:550, w:80, h:18},
-      // vine gap
-      {x:800, y:430, w:50, h:14},
-      // vine gap
-      {x:1600, y:350, w:50, h:14},
-      // vine gap
-      {x:2400, y:280, w:50, h:14},
-      // vine gap
-      {x:3200, y:220, w:50, h:14},
-      // vine gap
-      {x:4000, y:170, w:50, h:14},
-      {x:5100, y:150, w:200, h:20},
+      {x:500, y:430, w:180, h:14},
+      {x:980, y:350, w:180, h:14},
+      {x:1460, y:280, w:180, h:14},
+      {x:1940, y:220, w:180, h:14},
+      {x:2420, y:170, w:180, h:14},
+      {x:2900, y:150, w:200, h:20},
     ],
     bananas: [
-      {x:830, y:390}, {x:2430, y:240}, {x:4030, y:130}, {x:5160, y:110},
+      {x:518, y:390},
+      {x:1478, y:240},
+      {x:2433, y:130},
+      {x:2960, y:110},
     ],
     vines: [
-      {x:400, topY:300, length:160},
-      {x:1200, topY:180, length:160},
-      {x:2000, topY:100, length:160},
-      {x:2800, topY:30, length:160},
-      {x:3600, topY:0, length:150},
-      {x:4500, topY:0, length:150},
+      {x:290, topY:300, length:160},
+      {x:830, topY:180, length:160},
+      {x:1310, topY:100, length:160},
+      {x:1790, topY:30, length:160},
+      {x:2270, topY:0, length:150},
+      {x:2750, topY:0, length:150},
     ],
     trees: [
-      {x:30,y:550,h:120}, {x:5160,y:150,h:100},
+      {x:19, y:550, h:120},
+      {x:2960, y:150, h:100},
     ],
   }),
 
@@ -1750,6 +1744,10 @@ function loadLevel(index) {
 
   // From Level 9 on there is a flag half way through to save your place
   checkpoint = index >= FIRST_CHECKPOINT_LEVEL ? makeCheckpoint(level) : null;
+
+  // Two gold vines per level are the launch pads - only those can fling you
+  // all the way to space. Ordinary green vines give a calm, short swing.
+  markSpaceVines(level);
 
   // Switch music track based on level
   // Track 0: bouncy jungle (levels 1-7)
@@ -2417,16 +2415,19 @@ function drawVine(v, index) {
     };
   }
 
+  // Gold vines are the ones that can launch you into space
+  const gold = !!v.space;
+
   // Vine rope
-  ctx.strokeStyle = '#3a7a2a';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = gold ? '#C79A18' : '#3a7a2a';
+  ctx.lineWidth = gold ? 5 : 4;
   ctx.beginPath();
   ctx.moveTo(sx, topY);
   ctx.lineTo(bottomX, bottomY);
   ctx.stroke();
 
   // Second thinner vine strand
-  ctx.strokeStyle = '#2a6a1a';
+  ctx.strokeStyle = gold ? '#8F6B00' : '#2a6a1a';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(sx + 2, topY);
@@ -2434,7 +2435,7 @@ function drawVine(v, index) {
   ctx.stroke();
 
   // Leaves along the vine - positioned on the rope
-  ctx.fillStyle = '#4aaa3a';
+  ctx.fillStyle = gold ? '#FFD84D' : '#4aaa3a';
   for (let i = 0; i < 4; i++) {
     const t = (i + 1) / 5;
     const p = vinePoint(t);
@@ -2449,6 +2450,24 @@ function drawVine(v, index) {
     ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  // Sparkles, so a gold vine catches your eye from across the level
+  if (gold) {
+    for (let i = 0; i < 3; i++) {
+      const t = (i + 1) / 4;
+      const p = vinePoint(t);
+      const tw = Math.sin(Date.now() / 220 + i * 2.1 + v.x) * 0.5 + 0.5;
+      ctx.fillStyle = `rgba(255,255,190,${0.25 + tw * 0.65})`;
+      const r = 2 + tw * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - r * 2.2);
+      ctx.lineTo(p.x + r, p.y);
+      ctx.lineTo(p.x, p.y + r * 2.2);
+      ctx.lineTo(p.x - r, p.y);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   // Grab point circle at bottom (glows when nearby)
@@ -3118,6 +3137,20 @@ function updateEnemies() {
 // beginning, so one slip does not cost the whole level.
 // ============================================================
 
+// An ordinary vine can only fling you this fast. Gold vines have no limit,
+// which is what lets them blast you off the top of the screen.
+const CALM_VINE_SPIN = 0.16;
+
+// Pick the two gold "to space" vines, spread out across the level so there is
+// one early on and one near the end.
+function markSpaceVines(lv) {
+  if (!lv.vines || !lv.vines.length) return;
+  const n = lv.vines.length;
+  for (const v of lv.vines) v.space = false;
+  lv.vines[Math.floor(n / 4)].space = true;
+  lv.vines[Math.floor(n * 3 / 4)].space = true;
+}
+
 const FIRST_CHECKPOINT_LEVEL = 8; // counting from 0, so this is "Level 9"
 let checkpoint = null; // {x, y, taken}
 
@@ -3464,11 +3497,14 @@ function updatePlatformLevel() {
     // Let go with Space or jump
     if (keys['Space'] || keys['ArrowUp'] || keys['KeyW']) {
       gibbon.onVine = false;
-      // Big fling velocity based on swing
-      gibbon.vx = gibbon.vineAngVel * v.length * 1.0;
-      gibbon.vy = -Math.abs(gibbon.vineAngVel) * v.length * 0.6 - 4;
-      // Let go while whizzing up over the top and you BLAST OFF into space!
-      if (Math.cos(gibbon.vineAngle) < 0.25 && Math.abs(gibbon.vineAngVel) > 0.05) {
+      // A green vine keeps the swing gentle no matter how hard you pump it.
+      // A gold vine lets the whole thing loose.
+      const spin = v.space ? gibbon.vineAngVel
+        : Math.max(-CALM_VINE_SPIN, Math.min(CALM_VINE_SPIN, gibbon.vineAngVel));
+      gibbon.vx = spin * v.length * 1.0;
+      gibbon.vy = -Math.abs(spin) * v.length * 0.6 - 4;
+      // Let go of a GOLD vine while whizzing over the top and you BLAST OFF!
+      if (v.space && Math.cos(gibbon.vineAngle) < 0.25 && Math.abs(spin) > 0.05) {
         gibbon.vy -= 17;
         showMessage('TO SPACE! 3 2 1 LIFT OFF!', 100);
       }
