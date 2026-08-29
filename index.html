@@ -680,6 +680,7 @@ function createPlatformLevel(config) {
   return {
     type: 'platform',
     name: config.name,
+    hint: config.hint,
     platforms: config.platforms,
     bananas: config.bananas.map(b => ({...b, collected: false})),
     startX: config.startX || 60,
@@ -738,6 +739,7 @@ function createMazeLevel(config) {
   return {
     type: 'maze',
     name: config.name,
+    hint: config.hint,
     grid: config.grid, // 2D array: 0=path, 1=wall, 2=start, 3=exit
     cellSize: config.cellSize || 40,
     fruits: config.fruits.map(f => ({...f, collected: false})),
@@ -944,44 +946,62 @@ const levels = [
     ],
   }),
 
-  // Level 7: Very hard - must use vines
+  // Level 7: The big swing - a straight run across the canopy on vines.
+  // Three rules keep this one kind, and they are worth keeping if you retune it:
+  //  * all the branches are the same height, and every vine hangs a whisker
+  //    ABOVE that height. A swing can then never carry you under a branch, so
+  //    you can never come up underneath one and bonk your head on it;
+  //  * the first vine of every gap sits just past the branch edge and hangs at
+  //    exactly standing height, so walking straight off a branch - no jump, no
+  //    timing - drops you neatly into a vine;
+  //  * the vines in a gap are 110 apart, closer than the 120-wide grab, so the
+  //    catch zones overlap and there is nowhere in a gap to fall through.
   createPlatformLevel({
     name: "Level 7",
-    startX: 60, startY: 470,
-    exitX: 2640, exitY: 180,
-    worldWidth: 2680,
+    hint: "Walk off the branch into a vine, swing, then press SPACE to let go!",
+    startX: 60, startY: 440,
+    exitX: 2760, exitY: 492,
+    worldWidth: 2800,
     platforms: [
-      {x:0, y:550, w:100, h:22},
-      {x:520, y:400, w:180, h:14},
-      {x:1000, y:320, w:180, h:14},
-      {x:1480, y:260, w:180, h:14},
-      {x:1960, y:220, w:180, h:14},
-      {x:2440, y:220, w:200, h:22},
+      {x:0, y:520, w:280, h:25},      // start - wide enough for a run-up
+      {x:640, y:520, w:260, h:22},
+      {x:1260, y:520, w:260, h:22},
+      {x:1880, y:520, w:260, h:22},
+      {x:2500, y:520, w:260, h:25},   // exit branch
     ],
     bananas: [
-      {x:538, y:360},
-      {x:1498, y:220},
-      {x:2500, y:180},
+      {x:760, y:475},
+      {x:1300, y:475},
+      {x:2000, y:475},
+      {x:2620, y:475},
     ],
     vines: [
-      {x:240, topY:300, length:160},
-      {x:380, topY:300, length:160},
-      {x:800, topY:150, length:160},
-      {x:900, topY:150, length:160},
-      {x:1280, topY:70, length:160},
-      {x:1380, topY:70, length:160},
-      {x:1760, topY:10, length:170},
-      {x:1860, topY:10, length:170},
-      {x:2240, topY:0, length:150},
-      {x:2340, topY:0, length:150},
+      // Every vine hangs to y=485 - just above the branches at y=520.
+      // Gap 1 (280 -> 640)
+      {x:335, topY:185, length:300},
+      {x:445, topY:145, length:340},
+      {x:555, topY:205, length:280},
+      // Gap 2 (900 -> 1260)
+      {x:955, topY:165, length:320},
+      {x:1065, topY:195, length:290},
+      {x:1175, topY:135, length:350},
+      // Gap 3 (1520 -> 1880)
+      {x:1575, topY:185, length:300},
+      {x:1685, topY:125, length:360},
+      {x:1795, topY:185, length:300},
+      // Gap 4 (2140 -> 2500)
+      {x:2195, topY:155, length:330},
+      {x:2305, topY:195, length:290},
+      {x:2415, topY:145, length:340},
     ],
     trees: [
-      {x:26, y:550, h:150},
-      {x:538, y:400, h:110},
-      {x:2500, y:220, h:120},
+      {x:60, y:520, h:150},
+      {x:700, y:520, h:120},
+      {x:1960, y:520, h:120},
+      {x:2640, y:520, h:130},
     ],
     powerups: [
-      {x:1495, y:215},
+      {x:840, y:485},
     ],
   }),
 
@@ -1742,7 +1762,7 @@ function loadLevel(index) {
   // Animal Rush makes sure no level is ever empty
   if (animalMode) addWildAnimals(level, index);
 
-  // From Level 9 on there is a flag half way through to save your place
+  // From Level 7 on there is a flag half way through to save your place
   checkpoint = index >= FIRST_CHECKPOINT_LEVEL ? makeCheckpoint(level) : null;
 
   // Two gold vines per level are the launch pads - only those can fling you
@@ -3151,7 +3171,7 @@ function markSpaceVines(lv) {
   lv.vines[Math.floor(n * 3 / 4)].space = true;
 }
 
-const FIRST_CHECKPOINT_LEVEL = 8; // counting from 0, so this is "Level 9"
+const FIRST_CHECKPOINT_LEVEL = 6; // counting from 0, so this is "Level 7"
 let checkpoint = null; // {x, y, taken}
 
 // Walk the maze from start to exit and hand back the cells on the way.
