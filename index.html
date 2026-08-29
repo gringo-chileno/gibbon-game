@@ -6,46 +6,39 @@
 <title>The Gibbon Jungle Rush</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     background: #1a0a2e;
     display: flex;
+    flex-direction: column;
     justify-content: center;
     align-items: center;
-    height: 100vh;
     overflow: hidden;
   }
   canvas {
     border: 3px solid #4a2;
     border-radius: 8px;
-    width: 99vw;
-    height: 99vh;
-    object-fit: contain;
+    display: block;
+    /* Display size is set by fitCanvas() in JS so the 4:3 picture
+       always fills as much room as it possibly can. */
   }
-  /* Touch controls - only visible on touch devices */
+  /* Touch controls - only visible on touch devices, in a strip BELOW the game */
   #touch-controls {
     display: none;
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 10;
-    pointer-events: none;
-    padding: 10px;
+    width: 100%;
+    flex: 0 0 auto;
+    padding: 6px 10px;
   }
   @media (pointer: coarse) {
-    #touch-controls { display: flex; justify-content: space-between; align-items: flex-end; }
-    canvas { height: 65vh; width: 99vw; }
+    #touch-controls { display: flex; justify-content: space-between; align-items: center; }
   }
   .touch-dpad {
-    pointer-events: auto;
     display: grid;
-    grid-template-columns: 60px 60px 60px;
-    grid-template-rows: 60px 60px 60px;
+    grid-template-columns: repeat(3, var(--dpad-cell));
+    grid-template-rows: repeat(3, var(--dpad-cell));
     gap: 4px;
-    margin-left: 10px;
   }
   .touch-btn {
-    pointer-events: auto;
     background: rgba(255,255,255,0.25);
     border: 2px solid rgba(255,255,255,0.5);
     border-radius: 12px;
@@ -61,9 +54,8 @@
   }
   .touch-btn:active { background: rgba(255,255,255,0.5); }
   .touch-jump {
-    pointer-events: auto;
-    width: 90px;
-    height: 90px;
+    width: var(--jump-size);
+    height: var(--jump-size);
     background: rgba(255,200,0,0.35);
     border: 2px solid rgba(255,200,0,0.6);
     border-radius: 50%;
@@ -76,11 +68,45 @@
     user-select: none;
     -webkit-user-select: none;
     touch-action: none;
-    margin-right: 20px;
-    margin-bottom: 20px;
   }
   .touch-jump:active { background: rgba(255,200,0,0.6); }
-  .dpad-empty { pointer-events: none; }
+  .touch-right { display: flex; align-items: center; gap: 10px; }
+  .touch-throw {
+    width: var(--jump-size);
+    height: var(--jump-size);
+    background: rgba(120,220,120,0.3);
+    border: 2px solid rgba(120,220,120,0.65);
+    border-radius: 50%;
+    color: #fff;
+    font-size: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  .touch-throw:active { background: rgba(120,220,120,0.6); }
+  .dpad-empty { }
+  /* Compact buttons so the game picture gets as much height as possible */
+  :root { --dpad-cell: 52px; --jump-size: 76px; }
+  /* Wide-but-short screens (iPad/phone held sideways): vertical room is
+     precious, so lay the d-pad out as one flat row instead of a 3x3 block.
+     That leaves enough height for the game to draw at full size. */
+  @media (orientation: landscape) and (max-height: 900px) {
+    :root { --dpad-cell: 46px; --jump-size: 46px; }
+    .touch-dpad {
+      grid-template-columns: repeat(4, var(--dpad-cell));
+      grid-template-rows: var(--dpad-cell);
+    }
+    .dpad-empty { display: none; }
+    .touch-dpad [data-key="ArrowLeft"]  { order: 1; }
+    .touch-dpad [data-key="ArrowUp"]    { order: 2; }
+    .touch-dpad [data-key="ArrowDown"]  { order: 3; }
+    .touch-dpad [data-key="ArrowRight"] { order: 4; }
+    .touch-jump { border-radius: 12px; width: auto; padding: 0 26px; font-size: 15px; }
+    .touch-throw { border-radius: 12px; width: auto; padding: 0 16px; font-size: 20px; }
+  }
 </style>
 </head>
 <body>
@@ -97,21 +123,106 @@
     <div class="touch-btn" data-key="ArrowDown">&#9660;</div>
     <div class="dpad-empty"></div>
   </div>
-  <div class="touch-jump" data-key="Space">JUMP</div>
+  <div class="touch-right">
+    <div class="touch-throw" data-key="KeyB">&#127820;</div>
+    <div class="touch-jump" data-key="Space">JUMP</div>
+  </div>
 </div>
 <script>
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 
 // ============================================================
+// SCREEN FIT - fill the whole window. The picture is always 750
+// tall, but it gets WIDER on wide screens so there are never any
+// empty purple bars down the sides.
+// ============================================================
+const VIEW_H = 750;
+let VIEW_W = 1000;
+
+function fitCanvas() {
+  const controls = document.getElementById('touch-controls');
+  const usingTouch = getComputedStyle(controls).display !== 'none';
+  const controlsH = usingTouch ? controls.offsetHeight : 0;
+
+  const availW = document.documentElement.clientWidth - 8;
+  const availH = document.documentElement.clientHeight - controlsH - 8;
+
+  // Match the shape of the window (but never narrower than the
+  // original 1000, and never so wide it looks silly).
+  const wanted = Math.max(1000, Math.min(1500, Math.round(VIEW_H * availW / availH)));
+  if (wanted !== VIEW_W) {
+    VIEW_W = wanted;
+    canvas.width = VIEW_W;
+    canvas.height = VIEW_H;
+  }
+
+  const scale = Math.min(availW / VIEW_W, availH / VIEW_H);
+  canvas.style.width = Math.floor(VIEW_W * scale) + 'px';
+  canvas.style.height = Math.floor(VIEW_H * scale) + 'px';
+}
+window.addEventListener('resize', fitCanvas);
+window.addEventListener('orientationchange', () => setTimeout(fitCanvas, 250));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', fitCanvas);
+fitCanvas();
+
+// ============================================================
 // GAME STATE
 // ============================================================
 const keys = {};
-let gameState = 'title'; // title, playing, levelComplete, gameWin, gameOver
+let gameState = 'title';
+
+// Bumped every time the game changes, and shown in the corner of the title
+// screen so you can check an iPad is running the newest version.
+const GAME_VERSION = 'v5'; // title, playing, levelComplete, gameWin, gameOver
+
+// Gibbons to play as - picked on the title screen with the arrow buttons.
+// The rainbow one stays secret until you beat every level.
+let gibbonStyle = 'boy';
+let justUnlocked = false;
+let styleHold = 0;
+// ANIMAL RUSH: the replay mode where every single level has an animal in it
+let animalMode = false;
+const GIBBON_SKINS = {
+  boy:  { fur: '#5c3a1e', dark: '#3a2210', light: '#c4956a', belly: '#c4956a' },
+  girl: { fur: '#8a5c32', dark: '#5e3c1e', light: '#e7c39a', belly: '#f6aec1' },
+};
+const STYLE_NAMES = { boy: 'Boy Gibbon', girl: 'Girl Gibbon', rainbow: 'Rainbow Gibbon' };
+// The picker always shows three slots - the third is a mystery until you win
+const ALL_STYLES = ['boy', 'girl', 'rainbow'];
+
+let rainbowUnlocked = false;
+try { rainbowUnlocked = localStorage.getItem('gibbonRainbow') === '1'; } catch (e) {}
+function unlockRainbow() {
+  rainbowUnlocked = true;
+  try { localStorage.setItem('gibbonRainbow', '1'); } catch (e) {}
+}
+function styleOrder() {
+  return rainbowUnlocked ? ['boy', 'girl', 'rainbow'] : ['boy', 'girl'];
+}
+
+// The secret skin shimmers through every colour of the rainbow
+function skinFor(style) {
+  if (style === 'rainbow') {
+    const h = (Date.now() / 12) % 360;
+    return {
+      fur: `hsl(${h}, 85%, 58%)`,
+      dark: `hsl(${(h + 40) % 360}, 80%, 40%)`,
+      light: `hsl(${(h + 180) % 360}, 95%, 82%)`,
+      belly: `hsl(${(h + 180) % 360}, 95%, 88%)`,
+      sparkle: true,
+    };
+  }
+  return GIBBON_SKINS[style] || GIBBON_SKINS.boy;
+}
+function currentSkin() {
+  return skinFor(gibbonStyle);
+}
 let currentLevel = 0;
 let score = 0;
 let levelTimer = 0;
 let messageTimer = 0;
+let messageMax = 60;
 let messageText = '';
 
 window.addEventListener('keydown', e => {
@@ -122,12 +233,19 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
-// Tap on canvas = Space (for title/win screens and jumping)
+// Tap on canvas = Space (for title/win screens and jumping), unless the tap
+// landed on one of the menu buttons.
 canvas.addEventListener('touchstart', e => {
   e.preventDefault();
-  keys['Space'] = true;
   if (!musicStarted) { musicStarted = true; startMusic(0); }
+  if (menuTap(menuPoint(e))) return;
+  keys['Space'] = true;
 }, {passive: false});
+// Mouse clicks work the menu buttons too
+canvas.addEventListener('mousedown', e => {
+  if (!musicStarted) { musicStarted = true; startMusic(0); }
+  menuTap(menuPoint(e));
+});
 canvas.addEventListener('touchend', e => {
   e.preventDefault();
   keys['Space'] = false;
@@ -333,7 +451,7 @@ const gibbon = {
   walkFrame: 0,
   armAngle: 0,
   speed: 3.5,
-  jumpPower: -16,
+  jumpPower: -15,
   gravity: 0.45,
   // Vine swinging
   onVine: false,
@@ -353,18 +471,25 @@ const gibbon = {
   },
 
   draw(camX, camY) {
+    const skin = currentSkin();
     const sx = this.x - camX;
     const sy = this.y - camY;
 
     ctx.save();
     ctx.translate(sx, sy);
+    if (this.onVine) {
+      // Line the whole gibbon up with the rope and hang from the end of it
+      ctx.rotate(-this.vineAngle);
+      ctx.translate(0, 30);
+    }
     ctx.scale(this.facing, 1);
 
     // Walking arm wave animation
     if (this.onVine) {
-      // Arms straight up, holding vine
       this.armAngle = 0;
-    } else if (Math.abs(this.vx) > 0.3 && this.onGround) {
+    } else if ((Math.abs(this.vx) > 0.3 || Math.abs(this.vy) > 0.3) && this.onGround) {
+      // In the mazes he is always "on ground", so walking UP and DOWN
+      // animates his arms and legs exactly like walking left and right.
       this.walkFrame += 0.15;
       this.armAngle = Math.sin(this.walkFrame * 3) * 0.8;
     } else if (!this.onGround) {
@@ -376,34 +501,71 @@ const gibbon = {
     }
 
     // Body (round, dark brown)
-    ctx.fillStyle = '#5c3a1e';
+    ctx.fillStyle = skin.fur;
     ctx.beginPath();
     ctx.ellipse(0, 5, 13, 18, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Belly (lighter)
-    ctx.fillStyle = '#c4956a';
+    // Belly (lighter - pink for the girl gibbon)
+    ctx.fillStyle = skin.belly;
     ctx.beginPath();
     ctx.ellipse(0, 8, 8, 11, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Head (round)
-    ctx.fillStyle = '#5c3a1e';
+    ctx.fillStyle = skin.fur;
     ctx.beginPath();
     ctx.arc(0, -18, 14, 0, Math.PI * 2);
     ctx.fill();
 
     // Face (lighter ring around face)
-    ctx.fillStyle = '#c4956a';
+    ctx.fillStyle = skin.light;
     ctx.beginPath();
     ctx.arc(0, -16, 11, 0, Math.PI * 2);
     ctx.fill();
 
     // Top of head fur
-    ctx.fillStyle = '#5c3a1e';
+    ctx.fillStyle = skin.fur;
     ctx.beginPath();
     ctx.arc(0, -23, 6, 0, Math.PI, true);
     ctx.fill();
+
+    // The rainbow gibbon sparkles
+    if (skin.sparkle) {
+      const tw = Date.now() / 200;
+      for (let i = 0; i < 3; i++) {
+        const a = tw + i * 2.1;
+        const r = 24 + Math.sin(tw * 1.7 + i) * 4;
+        ctx.fillStyle = i % 2 ? '#fff' : '#FFE94A';
+        ctx.save();
+        ctx.translate(Math.cos(a) * r, -20 + Math.sin(a) * r * 0.7);
+        ctx.rotate(a);
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const ka = (k / 4) * Math.PI * 2;
+          ctx.lineTo(Math.cos(ka) * 4, Math.sin(ka) * 4);
+          ctx.lineTo(Math.cos(ka + Math.PI / 4) * 1.4, Math.sin(ka + Math.PI / 4) * 1.4);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // The girl gibbon wears a bow
+    if (gibbonStyle === 'girl') {
+      ctx.fillStyle = '#FF5C8A';
+      ctx.beginPath();
+      ctx.ellipse(-13, -28, 6, 4.5, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(-3, -30, 6, 4.5, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#D63A6B';
+      ctx.beginPath();
+      ctx.arc(-8, -28.5, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Eyes (big and cute!)
     // Left eye
@@ -435,37 +597,37 @@ const gibbon = {
     ctx.fill();
 
     // Cute little mouth
-    ctx.strokeStyle = '#3a1a0a';
+    ctx.strokeStyle = skin.dark;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, -12, 3, 0.1, Math.PI - 0.1);
     ctx.stroke();
 
-    // LEFT ARM (waves over head!)
+    // LEFT ARM (waves over head, or grips the vine)
     ctx.save();
     ctx.translate(-10, -5);
-    ctx.rotate(-1.2 + this.armAngle * 1.5);
-    ctx.fillStyle = '#5c3a1e';
+    ctx.rotate(this.onVine ? 0.33 : -1.2 + this.armAngle * 1.5);
+    ctx.fillStyle = skin.fur;
     ctx.beginPath();
     ctx.ellipse(0, -14, 4, 16, 0, 0, Math.PI * 2);
     ctx.fill();
     // Hand
-    ctx.fillStyle = '#3a2210';
+    ctx.fillStyle = skin.dark;
     ctx.beginPath();
     ctx.arc(0, -30, 5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // RIGHT ARM (waves over head!)
+    // RIGHT ARM (waves over head, or grips the vine)
     ctx.save();
     ctx.translate(10, -5);
-    ctx.rotate(1.2 - this.armAngle * 1.5);
-    ctx.fillStyle = '#5c3a1e';
+    ctx.rotate(this.onVine ? -0.33 : 1.2 - this.armAngle * 1.5);
+    ctx.fillStyle = skin.fur;
     ctx.beginPath();
     ctx.ellipse(0, -14, 4, 16, 0, 0, Math.PI * 2);
     ctx.fill();
     // Hand
-    ctx.fillStyle = '#3a2210';
+    ctx.fillStyle = skin.dark;
     ctx.beginPath();
     ctx.arc(0, -30, 5, 0, Math.PI * 2);
     ctx.fill();
@@ -477,11 +639,11 @@ const gibbon = {
     ctx.save();
     ctx.translate(-6, 18);
     ctx.rotate(-legKick);
-    ctx.fillStyle = '#5c3a1e';
+    ctx.fillStyle = skin.fur;
     ctx.beginPath();
     ctx.ellipse(0, 4, 4, 4, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#3a2210';
+    ctx.fillStyle = skin.dark;
     ctx.beginPath();
     ctx.ellipse(0, 8, 5, 3, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -491,11 +653,11 @@ const gibbon = {
     ctx.save();
     ctx.translate(6, 18);
     ctx.rotate(legKick);
-    ctx.fillStyle = '#5c3a1e';
+    ctx.fillStyle = skin.fur;
     ctx.beginPath();
     ctx.ellipse(0, 4, 4, 4, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#3a2210';
+    ctx.fillStyle = skin.dark;
     ctx.beginPath();
     ctx.ellipse(0, 8, 5, 3, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -523,7 +685,48 @@ function createPlatformLevel(config) {
     worldHeight: config.worldHeight || 600,
     trees: config.trees || [],
     vines: config.vines || [],
+    enemies: (config.enemies || []).map(e => ({...e, alive: true, dir: -1})),
+    powerups: (config.powerups || []).map(u => ({...u, taken: false})),
+    flowers: makeFlowers(config),
   };
+}
+
+// Cheerful flowers that pipe up with something nice as you go past.
+const FLOWER_LINES = [
+  'You can do it!',
+  'Keep going!',
+  'You are amazing!',
+  'Almost there!',
+  'Never give up!',
+  'So brave!',
+  'Great jumping!',
+  'Look at you go!',
+  'You are doing great!',
+  'Believe in yourself!',
+  'Best gibbon ever!',
+  'Wheeee! Go go go!',
+];
+const FLOWER_COLORS = ['#FF6FA5', '#FFD166', '#B490F5', '#FF8A5C', '#6FD3FF'];
+
+// One flower on every other platform, tucked away from the trees.
+function makeFlowers(config) {
+  if (config.flowers) return config.flowers.slice();
+  const trees = config.trees || [];
+  const out = [];
+  (config.platforms || []).forEach((p, i) => {
+    if (i % 2 !== 1) return;
+    if (p.w < 44) return;
+    const fx = p.x + p.w - Math.min(34, p.w * 0.35);
+    if (trees.some(t => Math.abs(t.x - fx) < 48)) return;
+    out.push({
+      x: fx,
+      y: p.y,
+      line: FLOWER_LINES[(i * 5 + Math.round(p.x / 37)) % FLOWER_LINES.length],
+      color: FLOWER_COLORS[(i + Math.round(p.x / 53)) % FLOWER_COLORS.length],
+      sway: (i * 37) % 100 / 100,
+    });
+  });
+  return out;
 }
 
 function createMazeLevel(config) {
@@ -534,6 +737,8 @@ function createMazeLevel(config) {
     cellSize: config.cellSize || 40,
     fruits: config.fruits.map(f => ({...f, collected: false})),
     snakes: config.snakes || [],
+    enemies: [],
+    powerups: (config.powerups || []).map(u => ({...u, taken: false})),
     startX: 0, startY: 0,
     exitX: 0, exitY: 0,
   };
@@ -591,7 +796,7 @@ const levels = [
       {x:5,y:13,type:'mango'},
     ],
     snakes: [
-      {x:7, y:5, dir:0, range:2, speed:0.012},
+      {x:7, y:5, dir:0, range:2, speed:0.017},
     ],
   }),
 
@@ -618,8 +823,11 @@ const levels = [
       {x:700, topY:100, length:340},
     ],
     trees: [
-      {x:100,y:520,h:150}, {x:1050,y:420,h:130},
+      {x:100,y:520,h:150}, {x:930,y:420,h:130},
       {x:1780,y:380,h:140},
+    ],
+    powerups: [
+      {x:925, y:375},
     ],
   }),
 
@@ -651,10 +859,10 @@ const levels = [
       {x:8,y:13,type:'coconut'},
     ],
     snakes: [
-      {x:8, y:3, dir:0, range:2, speed:0.015},
-      {x:14, y:5, dir:0, range:2, speed:0.018},
-      {x:3, y:7, dir:0, range:2, speed:0.015},
-      {x:11, y:11, dir:0, range:2, speed:0.018},
+      {x:8, y:3, dir:0, range:2, speed:0.022},
+      {x:14, y:5, dir:0, range:2, speed:0.026},
+      {x:3, y:7, dir:0, range:2, speed:0.022},
+      {x:11, y:11, dir:0, range:2, speed:0.026},
     ],
   }),
 
@@ -689,6 +897,9 @@ const levels = [
       {x:80,y:500,h:150}, {x:1100,y:440,h:120},
       {x:2150,y:400,h:130},
     ],
+    powerups: [
+      {x:1115, y:395},
+    ],
   }),
 
   // Level 6: Hard maze - lots of snakes, tight corridors
@@ -714,17 +925,17 @@ const levels = [
     ],
     fruits: [
       {x:4,y:1,type:'mango'}, {x:14,y:2,type:'coconut'},
-      {x:6,y:6,type:'mango'}, {x:16,y:8,type:'coconut'},
-      {x:3,y:10,type:'mango'}, {x:10,y:13,type:'coconut'},
+      {x:6,y:5,type:'mango'}, {x:16,y:8,type:'coconut'},
+      {x:3,y:9,type:'mango'}, {x:10,y:12,type:'coconut'},
     ],
     snakes: [
-      {x:8, y:1, dir:0, range:1, speed:0.02},
-      {x:1, y:5, dir:1, range:1, speed:0.022},
-      {x:10, y:6, dir:0, range:2, speed:0.02},
-      {x:14, y:9, dir:1, range:1, speed:0.022},
-      {x:8, y:10, dir:0, range:1, speed:0.022},
-      {x:6, y:12, dir:0, range:2, speed:0.02},
-      {x:17, y:11, dir:1, range:1, speed:0.025},
+      {x:8, y:1, dir:0, range:2, speed:0.029},
+      {x:1, y:5, dir:1, range:2, speed:0.032},
+      {x:10, y:6, dir:0, range:2, speed:0.029},
+      {x:14, y:9, dir:1, range:2, speed:0.032},
+      {x:8, y:10, dir:0, range:2, speed:0.032},
+      {x:6, y:12, dir:0, range:2, speed:0.029},
+      {x:17, y:11, dir:1, range:2, speed:0.036},
     ],
   }),
 
@@ -766,43 +977,45 @@ const levels = [
       {x:40,y:550,h:150}, {x:830,y:400,h:110},
       {x:4060,y:220,h:120},
     ],
+    powerups: [
+      {x:2425, y:215},
+    ],
   }),
 
   // Level 8: Final maze - the gauntlet
   createMazeLevel({
     name: "Level 8",
     cellSize: 50,
+    hint: "Hide in the pockets to let snakes slither past!",
     grid: [
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-      [1,2,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
-      [1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,1,1,0,1],
-      [1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,1],
-      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
-      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
-      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,0,1],
       [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
       [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
       [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1],
       [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
     ],
     fruits: [
-      {x:3,y:1,type:'mango'}, {x:16,y:3,type:'coconut'},
-      {x:8,y:5,type:'mango'}, {x:1,y:7,type:'coconut'},
-      {x:17,y:9,type:'mango'}, {x:8,y:11,type:'coconut'},
-      {x:1,y:13,type:'mango'},
+      {x:3,y:1,type:'mango'}, {x:16,y:4,type:'coconut'},
+      {x:3,y:7,type:'mango'}, {x:9,y:10,type:'coconut'},
+      {x:16,y:10,type:'mango'}, {x:3,y:13,type:'coconut'},
+      {x:9,y:2,type:'mango'}, {x:10,y:3,type:'coconut'},
+      {x:9,y:6,type:'mango'}, {x:10,y:12,type:'coconut'},
     ],
     snakes: [
-      {x:12, y:1, dir:0, range:3, speed:0.02},
-      {x:5, y:3, dir:0, range:4, speed:0.022},
-      {x:12, y:5, dir:0, range:3, speed:0.02},
-      {x:10, y:7, dir:0, range:5, speed:0.025},
-      {x:5, y:9, dir:0, range:4, speed:0.022},
-      {x:10, y:11, dir:0, range:5, speed:0.025},
-      {x:5, y:13, dir:0, range:4, speed:0.022},
+      {x:9, y:1, dir:0, range:3, speed:0.032},
+      {x:10, y:4, dir:0, range:3, speed:0.034},
+      {x:9, y:7, dir:0, range:3, speed:0.036},
+      {x:10, y:13, dir:0, range:3, speed:0.038},
     ],
   }),
 
@@ -837,6 +1050,9 @@ const levels = [
     trees: [
       {x:50,y:540,h:140}, {x:730,y:420,h:100}, {x:3450,y:200,h:120},
     ],
+    powerups: [
+      {x:2130, y:235},
+    ],
   }),
 
   // Level 10: Twisting tunnels
@@ -866,10 +1082,13 @@ const levels = [
       {x:10,y:11,type:'mango'},
     ],
     snakes: [
-      {x:8, y:3, dir:0, range:2, speed:0.02},
-      {x:5, y:5, dir:0, range:3, speed:0.022},
-      {x:8, y:9, dir:0, range:3, speed:0.02},
-      {x:14, y:11, dir:1, range:1, speed:0.022},
+      {x:8, y:3, dir:0, range:2, speed:0.029},
+      {x:5, y:5, dir:0, range:3, speed:0.032},
+      {x:8, y:9, dir:0, range:3, speed:0.029},
+      {x:14, y:11, dir:1, range:1, speed:0.032},
+    ],
+    powerups: [
+      {x:12, y:11},
     ],
   }),
 
@@ -913,32 +1132,31 @@ const levels = [
     grid: [
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
       [1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
-      [1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
-      [1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
-      [1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1],
-      [1,0,1,0,1,0,1,1,1,1,1,1,1,1,0,1,0,1,0,1],
-      [1,0,1,0,1,0,1,0,0,0,0,0,0,1,0,1,0,1,0,1],
-      [1,0,1,0,1,0,1,0,1,1,1,1,0,1,0,1,0,1,0,1],
-      [1,0,1,0,1,0,1,0,0,0,0,0,0,1,0,1,0,1,0,1],
-      [1,0,1,0,1,0,1,1,1,1,1,1,1,1,0,1,0,1,0,1],
-      [1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1,0,1],
-      [1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
-      [1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,3,1],
+      [1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1],
+      [1,1,1,1,0,1,1,1,1,0,1,1,1,1,1,0,1,1,0,1],
+      [1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,0,1,1,0,1],
+      [1,1,1,1,0,1,1,0,0,0,0,0,3,1,1,0,1,1,0,1],
+      [1,1,1,1,0,1,1,0,1,1,1,1,1,1,1,0,1,1,0,1],
+      [1,1,1,1,0,1,1,0,1,1,1,0,1,1,1,0,1,1,0,1],
+      [1,1,1,1,0,1,1,0,0,0,0,0,0,0,0,0,1,1,0,1],
+      [1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,0,1,1,1,1,0,1,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
     ],
     fruits: [
-      {x:10,y:1,type:'mango'}, {x:17,y:3,type:'coconut'},
-      {x:3,y:7,type:'mango'}, {x:10,y:7,type:'coconut'},
-      {x:15,y:11,type:'mango'}, {x:8,y:13,type:'coconut'},
+      {x:18,y:7,type:'mango'}, {x:4,y:8,type:'coconut'},
+      {x:8,y:7,type:'mango'}, {x:9,y:2,type:'mango'},
+      {x:9,y:12,type:'coconut'}, {x:9,y:5,type:'mango'},
+      {x:11,y:9,type:'coconut'},
     ],
     snakes: [
-      {x:5, y:1, dir:0, range:5, speed:0.022},
-      {x:15, y:3, dir:0, range:4, speed:0.02},
-      {x:5, y:5, dir:0, range:4, speed:0.022},
-      {x:12, y:9, dir:0, range:2, speed:0.02},
-      {x:5, y:11, dir:0, range:4, speed:0.022},
-      {x:5, y:13, dir:0, range:5, speed:0.02},
+      {x:9, y:1, dir:0, range:3, speed:0.045},
+      {x:9, y:13, dir:0, range:3, speed:0.048},
+      {x:9, y:4, dir:0, range:3, speed:0.051},
+      {x:11, y:10, dir:0, range:3, speed:0.048},
     ],
   }),
 
@@ -976,6 +1194,9 @@ const levels = [
     trees: [
       {x:50,y:300,h:120}, {x:730,y:400,h:100}, {x:2830,y:350,h:100}, {x:3960,y:440,h:120},
     ],
+    powerups: [
+      {x:2128, y:385},
+    ],
   }),
 
   // Level 14: Maze of shadows
@@ -1002,15 +1223,15 @@ const levels = [
     fruits: [
       {x:7,y:1,type:'mango'}, {x:17,y:1,type:'coconut'},
       {x:1,y:6,type:'mango'}, {x:15,y:7,type:'coconut'},
-      {x:8,y:11,type:'mango'}, {x:3,y:13,type:'coconut'},
+      {x:7,y:11,type:'mango'}, {x:3,y:12,type:'coconut'},
     ],
     snakes: [
-      {x:4, y:1, dir:0, range:2, speed:0.02},
-      {x:9, y:5, dir:0, range:3, speed:0.025},
-      {x:3, y:7, dir:1, range:1, speed:0.02},
-      {x:15, y:9, dir:0, range:2, speed:0.025},
-      {x:6, y:11, dir:0, range:2, speed:0.025},
-      {x:13, y:13, dir:0, range:3, speed:0.025},
+      {x:4, y:1, dir:0, range:2, speed:0.029},
+      {x:9, y:5, dir:0, range:3, speed:0.036},
+      {x:3, y:7, dir:1, range:1, speed:0.029},
+      {x:15, y:9, dir:0, range:2, speed:0.036},
+      {x:6, y:11, dir:0, range:2, speed:0.036},
+      {x:13, y:13, dir:0, range:3, speed:0.036},
     ],
   }),
 
@@ -1077,11 +1298,14 @@ const levels = [
       {x:16,y:9,type:'mango'}, {x:5,y:13,type:'coconut'},
     ],
     snakes: [
-      {x:6, y:5, dir:0, range:5, speed:0.025},
-      {x:6, y:7, dir:0, range:5, speed:0.028},
-      {x:6, y:9, dir:0, range:5, speed:0.025},
-      {x:6, y:11, dir:0, range:5, speed:0.028},
-      {x:6, y:13, dir:0, range:4, speed:0.025},
+      {x:6, y:5, dir:0, range:5, speed:0.036},
+      {x:6, y:7, dir:0, range:5, speed:0.041},
+      {x:6, y:9, dir:0, range:5, speed:0.036},
+      {x:6, y:11, dir:0, range:5, speed:0.041},
+      {x:6, y:13, dir:0, range:4, speed:0.036},
+    ],
+    powerups: [
+      {x:3, y:12},
     ],
   }),
 
@@ -1122,6 +1346,9 @@ const levels = [
     trees: [
       {x:40,y:350,h:100}, {x:4760,y:250,h:110},
     ],
+    powerups: [
+      {x:2825, y:305},
+    ],
   }),
 
   // Level 18: Final maze
@@ -1146,19 +1373,19 @@ const levels = [
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
     ],
     fruits: [
-      {x:7,y:1,type:'mango'}, {x:17,y:2,type:'coconut'},
+      {x:7,y:1,type:'mango'}, {x:17,y:1,type:'coconut'},
       {x:1,y:6,type:'mango'}, {x:9,y:6,type:'coconut'},
       {x:16,y:9,type:'mango'}, {x:1,y:12,type:'coconut'},
       {x:10,y:13,type:'mango'},
     ],
     snakes: [
-      {x:5, y:1, dir:0, range:2, speed:0.022},
-      {x:13, y:3, dir:1, range:1, speed:0.025},
-      {x:4, y:5, dir:0, range:2, speed:0.025},
-      {x:7, y:7, dir:0, range:2, speed:0.028},
-      {x:4, y:9, dir:1, range:1, speed:0.025},
-      {x:5, y:11, dir:0, range:2, speed:0.028},
-      {x:13, y:13, dir:0, range:3, speed:0.025},
+      {x:5, y:1, dir:0, range:2, speed:0.032},
+      {x:13, y:3, dir:1, range:1, speed:0.036},
+      {x:4, y:5, dir:0, range:2, speed:0.036},
+      {x:7, y:7, dir:0, range:2, speed:0.041},
+      {x:4, y:9, dir:1, range:1, speed:0.036},
+      {x:5, y:11, dir:0, range:2, speed:0.041},
+      {x:13, y:13, dir:0, range:3, speed:0.036},
     ],
   }),
 
@@ -1205,42 +1432,249 @@ const levels = [
     grid: [
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
       [1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,1,0,1,1,1,1,1,1,1,1,0,1,1,1,0,1],
+      [1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,0,1],
       [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
       [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,1,1,1,0,1,1,1,1,1,1,1,1,0,1,1,1,1,1],
       [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+      [1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,0,1],
       [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
       [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
-      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-      [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,1,1,1,0,1,1,1,1,1,1,1,1,0,1,1,1,1,1],
       [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,1],
       [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
     ],
     fruits: [
-      {x:10,y:1,type:'mango'}, {x:10,y:3,type:'coconut'},
-      {x:10,y:5,type:'mango'}, {x:10,y:7,type:'coconut'},
-      {x:10,y:9,type:'mango'}, {x:10,y:11,type:'coconut'},
-      {x:10,y:13,type:'mango'},
+      {x:5,y:2,type:'mango'}, {x:14,y:2,type:'coconut'},
+      {x:10,y:3,type:'mango'}, {x:5,y:6,type:'coconut'},
+      {x:14,y:6,type:'mango'}, {x:10,y:9,type:'coconut'},
+      {x:5,y:12,type:'mango'}, {x:14,y:12,type:'coconut'},
     ],
     snakes: [
-      {x:5, y:1, dir:0, range:6, speed:0.025},
-      {x:14, y:1, dir:0, range:3, speed:0.028},
-      {x:10, y:3, dir:0, range:7, speed:0.025},
-      {x:5, y:5, dir:0, range:6, speed:0.03},
-      {x:14, y:5, dir:0, range:3, speed:0.028},
-      {x:10, y:7, dir:0, range:7, speed:0.028},
-      {x:5, y:9, dir:0, range:6, speed:0.03},
-      {x:14, y:9, dir:0, range:3, speed:0.03},
-      {x:10, y:11, dir:0, range:7, speed:0.03},
-      {x:5, y:13, dir:0, range:6, speed:0.03},
-      {x:14, y:13, dir:0, range:3, speed:0.035},
+      {x:5, y:1, dir:0, range:3, speed:0.048},
+      {x:14, y:1, dir:0, range:3, speed:0.050},
+      {x:10, y:4, dir:0, range:4, speed:0.050},
+      {x:5, y:7, dir:0, range:3, speed:0.052},
+      {x:14, y:7, dir:0, range:3, speed:0.054},
+      {x:10, y:10, dir:0, range:4, speed:0.054},
+      {x:5, y:13, dir:0, range:3, speed:0.056},
+      {x:14, y:13, dir:0, range:3, speed:0.058},
+    ],
+    powerups: [
+      {x:15, y:10},
     ],
   }),
 
-  // BONUS LEVEL: Fruit party! No snakes, just fruit everywhere!
+  // Level 21: Jungle cats! Collect bananas and throw them
+  createPlatformLevel({
+    name: "Level 21",
+    hint: "Press DOWN (or the banana button) to throw a banana!",
+    startX: 60, startY: 420,
+    exitX: 3350, exitY: 390,
+    worldWidth: 3600,
+    platforms: [
+      {x:0, y:480, w:420, h:24},
+      {x:520, y:480, w:380, h:24},
+      {x:1000, y:430, w:300, h:22},
+      {x:1420, y:480, w:420, h:24},
+      {x:1960, y:400, w:280, h:22},
+      {x:2360, y:470, w:380, h:24},
+      {x:2860, y:430, w:250, h:22},
+      {x:3200, y:440, w:320, h:24},
+    ],
+    bananas: [
+      {x:120,y:430}, {x:250,y:430}, {x:600,y:430}, {x:760,y:430},
+      {x:1100,y:380}, {x:1500,y:430}, {x:1780,y:430}, {x:2060,y:350},
+      {x:2450,y:420}, {x:2960,y:380}, {x:3300,y:390},
+    ],
+    vines: [],
+    trees: [
+      {x:60,y:480,h:150}, {x:1800,y:480,h:140}, {x:3470,y:440,h:150},
+    ],
+    enemies: [
+      {type:'jaguar', x:700, y:458, minX:570, maxX:860, speed:1.3},
+      {type:'jaguar', x:1600, y:458, minX:1470, maxX:1800, speed:1.5},
+      {type:'lion',   x:2500, y:448, minX:2410, maxX:2700, speed:1.2},
+    ],
+    powerups: [
+      {x:1150, y:385},
+    ],
+  }),
+
+  // Level 22: a twisty new maze
+  createMazeLevel({
+    name: "Level 22",
+    hint: "Press SPACE (or B) to bonk a snake with a banana!",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,1,0,0,0,1,0,0,0,1,0,0,0,0,0,1,0,1],
+      [1,0,0,0,1,0,1,0,1,0,1,1,1,0,1,0,1,0,1],
+      [1,0,0,0,1,0,0,0,1,0,0,0,0,0,1,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,1,0,1,0,1,0,0,0,0,0,0,0,1],
+      [1,0,1,1,0,0,1,0,1,0,1,1,1,1,1,1,1,0,1],
+      [1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,1,1,0,1,0,1,0,1,1,1,1,1,0,1],
+      [1,0,0,0,0,0,1,0,1,0,0,0,1,0,1,0,0,0,1],
+      [1,0,1,1,1,0,1,1,1,1,1,1,1,0,1,0,1,1,1],
+      [1,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,1],
+      [1,1,1,0,1,0,1,0,1,1,1,1,1,0,1,1,1,0,1],
+      [1,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:11,y:1,type:'mango'}, {x:17,y:1,type:'coconut'}, {x:7,y:5,type:'mango'}, {x:3,y:7,type:'coconut'}, {x:7,y:9,type:'mango'}, {x:13,y:9,type:'coconut'}, {x:1,y:13,type:'mango'}, {x:11,y:13,type:'coconut'},
+    ],
+    powerups: [
+      {x:11, y:1},
+    ],
+    snakes: [
+      {x:12, y:7, dir:0, range:2, speed:0.03},
+      {x:7, y:6, dir:1, range:2, speed:0.033},
+      {x:13, y:10, dir:1, range:2, speed:0.036},
+      {x:15, y:5, dir:0, range:2, speed:0.039},
+      {x:5, y:12, dir:1, range:2, speed:0.042},
+      {x:9, y:4, dir:1, range:2, speed:0.045},
+    ],
+  }),
+
+  // Level 23: Vines, cats and a trip to outer space
+  createPlatformLevel({
+    name: "Level 23",
+    hint: "Swing up high and let go at the very top to BLAST OFF!",
+    startX: 60, startY: 430,
+    exitX: 4250, exitY: 260,
+    worldWidth: 4500,
+    platforms: [
+      {x:0, y:490, w:360, h:24},
+      {x:520, y:470, w:140, h:20},
+      {x:800, y:450, w:300, h:24},
+      {x:1240, y:430, w:140, h:20},
+      {x:1520, y:450, w:320, h:24},
+      {x:1980, y:420, w:140, h:20},
+      {x:2260, y:440, w:300, h:24},
+      {x:2700, y:400, w:140, h:20},
+      {x:2980, y:420, w:300, h:24},
+      {x:3420, y:380, w:140, h:20},
+      {x:3700, y:350, w:300, h:24},
+      {x:4100, y:300, w:300, h:24},
+    ],
+    bananas: [
+      {x:150,y:440}, {x:560,y:420}, {x:900,y:400}, {x:1280,y:380},
+      {x:1700,y:400}, {x:2020,y:370}, {x:2400,y:390}, {x:2740,y:350},
+      {x:3100,y:370}, {x:3460,y:330}, {x:3850,y:300}, {x:4200,y:250},
+    ],
+    vines: [
+      {x:730, topY:70, length:320},
+      {x:2170, topY:40, length:340},
+      {x:3620, topY:20, length:320},
+    ],
+    trees: [
+      {x:60,y:490,h:150}, {x:1600,y:450,h:140}, {x:4350,y:300,h:150},
+    ],
+    enemies: [
+      {type:'jaguar', x:900, y:428, minX:830, maxX:1070, speed:1.5},
+      {type:'lion',   x:1620, y:428, minX:1550, maxX:1810, speed:1.3},
+      {type:'jaguar', x:3800, y:328, minX:3730, maxX:3970, speed:1.7},
+    ],
+    powerups: [
+      {x:2400, y:400}, {x:3080, y:380},
+    ],
+  }),
+
+  // Level 24: the trickiest maze yet
+  createMazeLevel({
+    name: "Level 24",
+    hint: "Grab the lightning bolt to run super fast!",
+    cellSize: 50,
+    grid: [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,2,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,1],
+      [1,1,1,1,1,0,1,0,1,0,1,1,1,1,1,0,1,0,1],
+      [1,0,0,0,0,0,1,0,1,0,1,0,0,0,0,0,1,0,1],
+      [1,0,1,1,1,1,1,1,1,0,1,0,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,1,0,1,0,1,0,1,0,0,0,1],
+      [1,1,1,1,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1],
+      [1,0,0,0,0,0,1,0,0,0,1,0,1,0,0,0,1,0,1],
+      [1,0,1,0,1,0,1,1,1,1,1,0,1,1,1,1,1,0,1],
+      [1,0,1,0,1,0,1,0,0,0,0,0,0,0,0,0,1,0,1],
+      [1,0,1,0,1,1,1,0,1,1,1,1,1,0,1,0,1,0,1],
+      [1,0,1,0,0,0,1,0,1,0,0,0,0,0,1,0,1,0,1],
+      [1,0,1,1,1,0,1,0,1,0,1,0,1,0,1,1,1,0,1],
+      [1,0,0,0,1,0,0,0,0,0,1,0,1,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    fruits: [
+      {x:17,y:1,type:'mango'}, {x:7,y:3,type:'coconut'}, {x:5,y:9,type:'mango'}, {x:15,y:11,type:'coconut'}, {x:3,y:13,type:'mango'}, {x:11,y:13,type:'coconut'},
+    ],
+    powerups: [
+      {x:17, y:1},
+    ],
+    snakes: [
+      {x:5, y:7, dir:1, range:2, speed:0.033},
+      {x:8, y:13, dir:0, range:2, speed:0.036},
+      {x:1, y:10, dir:1, range:2, speed:0.039},
+      {x:13, y:5, dir:1, range:2, speed:0.042},
+      {x:11, y:1, dir:0, range:2, speed:0.045},
+      {x:12, y:9, dir:0, range:2, speed:0.048},
+      {x:9, y:5, dir:1, range:2, speed:0.051},
+      {x:11, y:12, dir:1, range:2, speed:0.054},
+    ],
+  }),
+
+  // Level 25: The Great Jungle Finale
+  createPlatformLevel({
+    name: "Level 25",
+    hint: "Last one! Watch out for the lions!",
+    startX: 60, startY: 420,
+    exitX: 5000, exitY: 220,
+    worldWidth: 5300,
+    platforms: [
+      {x:0, y:480, w:380, h:24},
+      {x:540, y:460, w:300, h:24},
+      {x:1000, y:430, w:140, h:20},
+      {x:1300, y:460, w:340, h:24},
+      {x:1800, y:410, w:140, h:20},
+      {x:2100, y:440, w:320, h:24},
+      {x:2580, y:390, w:140, h:20},
+      {x:2880, y:420, w:320, h:24},
+      {x:3360, y:360, w:140, h:20},
+      {x:3660, y:390, w:320, h:24},
+      {x:4140, y:330, w:140, h:20},
+      {x:4440, y:330, w:300, h:24},
+      {x:4900, y:270, w:320, h:24},
+    ],
+    bananas: [
+      {x:140,y:430}, {x:300,y:430}, {x:640,y:410}, {x:800,y:410},
+      {x:1040,y:380}, {x:1400,y:410}, {x:1580,y:410}, {x:1840,y:360},
+      {x:2200,y:390}, {x:2380,y:390}, {x:2620,y:340}, {x:2980,y:370},
+      {x:3160,y:370}, {x:3400,y:310}, {x:3760,y:340}, {x:3940,y:340},
+      {x:4180,y:280}, {x:4540,y:280}, {x:4960,y:220},
+    ],
+    vines: [
+      {x:1180, topY:60, length:320},
+      {x:3540, topY:20, length:310},
+    ],
+    trees: [
+      {x:60,y:480,h:150}, {x:2200,y:440,h:140}, {x:5150,y:270,h:150},
+    ],
+    enemies: [
+      {type:'jaguar', x:640, y:438, minX:570, maxX:810, speed:1.6},
+      {type:'lion',   x:1400, y:438, minX:1330, maxX:1610, speed:1.4},
+      {type:'jaguar', x:2200, y:418, minX:2130, maxX:2390, speed:1.8},
+      {type:'lion',   x:2980, y:398, minX:2910, maxX:3170, speed:1.5},
+      {type:'jaguar', x:3760, y:368, minX:3690, maxX:3950, speed:1.9},
+      {type:'lion',   x:4540, y:308, minX:4470, maxX:4710, speed:1.6},
+    ],
+    powerups: [
+      {x:1050, y:390}, {x:2620, y:350}, {x:4190, y:290},
+    ],
+  }),
+
+  // BONUS LEVEL: Fruit party! Just fruit everywhere (Animal Rush adds snakes)
   createMazeLevel({
     name: "BONUS",
     cellSize: 50,
@@ -1286,10 +1720,24 @@ const levels = [
 let level = null;
 let camX = 0, camY = 0;
 
+// Bananas you are carrying, and the ones in the air
+let bananaAmmo = 0;
+let projectiles = [];
+let throwCooldown = 0;
+// Speed power-up
+let speedBoostTimer = 0;
+const SPEED_BOOST_FRAMES = 420; // 7 seconds
+
 function loadLevel(index) {
+  projectiles = [];
+  throwCooldown = 0;
+  speedBoostTimer = 0;
   const def = levels[index];
   // Deep copy
   level = JSON.parse(JSON.stringify(def));
+
+  // Animal Rush makes sure no level is ever empty
+  if (animalMode) addWildAnimals(level, index);
 
   // Switch music track based on level
   // Track 0: bouncy jungle (levels 1-7)
@@ -1352,6 +1800,7 @@ function loadLevel(index) {
     gibbon.reset(level.startX, level.startY);
     gibbon.gravity = 0.45;
   }
+  if (level.hint) showMessage(level.hint, 240);
   camX = 0;
   camY = 0;
 }
@@ -1360,24 +1809,56 @@ function loadLevel(index) {
 // DRAWING HELPERS
 // ============================================================
 
+// How far into outer space the view is: 0 down in the jungle, 1 up in the stars
+let spaceMix = 0;
+
+function mixHex(a, b, t) {
+  const c = (h, i) => parseInt(h.substr(1 + i * 2, 2), 16);
+  const m = i => Math.round(c(a, i) + (c(b, i) - c(a, i)) * t);
+  return `rgb(${m(0)},${m(1)},${m(2)})`;
+}
+
+// Stars only appear once you are really high up
+const STARS = [];
+for (let i = 0; i < 90; i++) {
+  STARS.push({ x: (i * 173) % 1500, y: (i * 271) % 750, r: 0.7 + ((i * 37) % 18) / 10, tw: (i * 53) % 100 });
+}
+
+function drawStars(amount) {
+  for (const st of STARS) {
+    const twinkle = 0.55 + Math.sin(Date.now() / 500 + st.tw) * 0.45;
+    ctx.fillStyle = `rgba(255,255,240,${amount * twinkle})`;
+    const sx = (st.x - camX * 0.05) % VIEW_W;
+    ctx.beginPath();
+    ctx.arc(sx < 0 ? sx + VIEW_W : sx, (st.y - camY * 0.05) % 750, st.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawBackground() {
   // Sky background
+  spaceMix = (level && level.type === 'maze') ? 0 : Math.min(1, Math.max(0, (-camY - 250) / 650));
   if (level && level.type === 'maze') {
     const grd = ctx.createLinearGradient(0, 0, 0, 750);
     grd.addColorStop(0, '#0a3a0a');
     grd.addColorStop(1, '#1a5a1a');
     ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, 1000, 750);
+    ctx.fillRect(0, 0, VIEW_W, 750);
   } else {
     const grd = ctx.createLinearGradient(0, 0, 0, 750);
-    grd.addColorStop(0, '#5BC0EB');
-    grd.addColorStop(1, '#A8DFFE');
+    grd.addColorStop(0, mixHex('#5BC0EB', '#04030f', spaceMix));
+    grd.addColorStop(1, mixHex('#A8DFFE', '#2a1f6e', spaceMix));
     ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, 1000, 750);
+    ctx.fillRect(0, 0, VIEW_W, 750);
+    if (spaceMix > 0.02) drawStars(spaceMix);
   }
+  // The rainbow and its unicorn belong to the sky, not to space - they fade
+  // right out as soon as the stars start showing.
+  const magic = Math.max(0, 1 - spaceMix * 4);
+  if (magic <= 0) return; // nothing but stars up here
   // Draw a rainbow arc
   const colors = ['#FF0000','#FF8800','#FFFF00','#00CC00','#0088FF','#4400CC','#8800AA'];
-  const cx = 500, cy = 600;
+  const cx = VIEW_W / 2, cy = 600;
   const startR = 350;
   const bandW = 14;
   for (let i = 0; i < colors.length; i++) {
@@ -1385,14 +1866,15 @@ function drawBackground() {
     ctx.arc(cx, cy, startR - i * bandW, Math.PI, 0);
     ctx.strokeStyle = colors[i];
     ctx.lineWidth = bandW;
-    ctx.globalAlpha = 0.4;
+    ctx.globalAlpha = 0.4 * magic;
     ctx.stroke();
   }
   ctx.globalAlpha = 1.0;
 
   // Cute slim unicorn on top of the rainbow
   ctx.save();
-  ctx.translate(500, 240);
+  ctx.globalAlpha = magic;
+  ctx.translate(VIEW_W / 2, 240);
 
   // Body (slim, elegant)
   ctx.fillStyle = '#fff';
@@ -1553,19 +2035,141 @@ function drawBackground() {
   ctx.restore();
 }
 
+// Clouds are scattered at all different heights, sizes and speeds so
+// they never line up in a staircase.
+const CLOUD_SPAN = 2600;
+const CLOUDS = [];
+for (let i = 0; i < 11; i++) {
+  CLOUDS.push({
+    x: (i * 237 + (i * i * 97) % 260) % CLOUD_SPAN,
+    y: 25 + ((i * 149) % 230),
+    s: 0.65 + ((i * 61) % 80) / 100,
+    drift: 5 + ((i * 43) % 16),
+  });
+}
+
+function drawOneCloud(cx, cy, s) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(s, s);
+  // One soft puffy shape instead of three stepped circles
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.beginPath();
+  ctx.ellipse(-26, 4, 26, 15, 0, 0, Math.PI * 2);
+  ctx.ellipse(2, -8, 34, 24, 0, 0, Math.PI * 2);
+  ctx.ellipse(30, 2, 25, 17, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 10, 48, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Soft shaded underside
+  ctx.fillStyle = 'rgba(214,232,245,0.75)';
+  ctx.beginPath();
+  ctx.ellipse(-2, 16, 42, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawClouds() {
   if (level && level.type === 'maze') return;
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  const t = Date.now() / 5000;
-  for (let i = 0; i < 5; i++) {
-    const cx = ((i * 200 + t * 30 + camX * 0.1) % 1000) - 100;
-    const cy = 40 + i * 35;
+  const t = Date.now() / 1000;
+  ctx.save();
+  ctx.globalAlpha = 1 - spaceMix;
+  for (const c of CLOUDS) {
+    // Wrap in a window that starts well off the left edge so a cloud is
+    // completely out of sight before it jumps back to the right.
+    let cx = ((c.x + t * c.drift - camX * 0.3 + 300) % CLOUD_SPAN + CLOUD_SPAN) % CLOUD_SPAN - 300;
+    if (cx > VIEW_W + 200) continue;
+    drawOneCloud(cx - 60, c.y - camY * 0.3, c.s);
+  }
+  ctx.restore();
+}
+
+function drawFlower(f) {
+  const sx = f.x - camX;
+  const baseY = f.y - camY;
+  if (sx < -120 || sx > VIEW_W + 120) return;
+
+  // Awake and chatty when the gibbon is close by
+  const dx = gibbon.x - f.x, dy = gibbon.y - f.y;
+  const near = Math.sqrt(dx * dx + dy * dy) < 170;
+  const t = Date.now() / 1000;
+  const lean = Math.sin(t * (near ? 3.2 : 1.1) + f.sway * 6.3) * (near ? 0.22 : 0.08);
+
+  ctx.save();
+  ctx.translate(sx, baseY);
+  ctx.rotate(lean);
+
+  // Stem
+  ctx.strokeStyle = '#2f8f3a';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(0, -30);
+  ctx.stroke();
+
+  // Leaf
+  ctx.fillStyle = '#3aa84a';
+  ctx.beginPath();
+  ctx.ellipse(8, -14, 8, 4, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Petals
+  ctx.fillStyle = f.color;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
     ctx.beginPath();
-    ctx.arc(cx, cy, 25, 0, Math.PI * 2);
-    ctx.arc(cx + 20, cy - 8, 20, 0, Math.PI * 2);
-    ctx.arc(cx + 40, cy, 22, 0, Math.PI * 2);
+    ctx.ellipse(Math.cos(a) * 11, -40 + Math.sin(a) * 11, 7, 5.5, a, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // Face
+  ctx.fillStyle = '#FFE9A8';
+  ctx.beginPath();
+  ctx.arc(0, -40, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#4a3520';
+  if (near) {
+    ctx.beginPath(); ctx.arc(-3.5, -42, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(3.5, -42, 1.8, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // Snoozing until you come by
+    ctx.strokeStyle = '#4a3520';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(-3.5, -42, 2.2, Math.PI, 0, true); ctx.stroke();
+    ctx.beginPath(); ctx.arc(3.5, -42, 2.2, Math.PI, 0, true); ctx.stroke();
+  }
+  ctx.strokeStyle = '#4a3520';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, -38, 3.5, 0.15, Math.PI - 0.15);
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Speech bubble
+  if (!near) return;
+  ctx.font = 'bold 17px "Comic Sans MS", cursive, sans-serif';
+  const w = ctx.measureText(f.line).width + 24;
+  const bx = sx - w / 2, by = baseY - 96;
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.strokeStyle = '#4a3520';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, w, 30, 10);
+  else ctx.rect(bx, by, w, 30);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(sx - 7, by + 30);
+  ctx.lineTo(sx, by + 42);
+  ctx.lineTo(sx + 7, by + 30);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.fill();
+  ctx.fillStyle = '#3a2a12';
+  ctx.textAlign = 'center';
+  ctx.fillText(f.line, sx, by + 21);
+  ctx.textAlign = 'left';
 }
 
 function drawTree(tx, ty, height) {
@@ -1882,7 +2486,7 @@ function drawExitPortal(ex, ey) {
 
 function drawMaze() {
   const cs = level.cellSize;
-  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetX = (VIEW_W - level.grid[0].length * cs) / 2;
   const offsetY = (750 - level.grid.length * cs) / 2;
   camX = -offsetX;
   camY = -offsetY;
@@ -1979,7 +2583,7 @@ function drawMaze() {
 function drawMazeFruit(f) {
   if (f.collected) return;
   const cs = level.cellSize;
-  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetX = (VIEW_W - level.grid[0].length * cs) / 2;
   const offsetY = (750 - level.grid.length * cs) / 2;
   const sx = f.x * cs + offsetX + cs/2;
   const sy = f.y * cs + offsetY + cs/2 + Math.sin(Date.now() / 300 + f.x * 7) * 3;
@@ -1994,6 +2598,8 @@ function drawMazeFruit(f) {
 }
 
 function updateSnake(s) {
+  // A banana on the head leaves a snake too dizzy to move
+  if (s.stunned > 0) { s.stunned--; return; }
   const cs = level.cellSize;
   const spd = s.speed * 40; // pixels per frame (slower snakes)
 
@@ -2025,7 +2631,7 @@ function updateSnake(s) {
 
 function drawSnake(s) {
   const cs = level.cellSize;
-  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetX = (VIEW_W - level.grid[0].length * cs) / 2;
   const offsetY = (750 - level.grid.length * cs) / 2;
 
   updateSnake(s);
@@ -2092,6 +2698,20 @@ function drawSnake(s) {
   ctx.ellipse(6.5, 4, 1, 3, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  if (s.stunned > 0) {
+    // Dizzy stars spinning over a bonked snake
+    ctx.save();
+    ctx.rotate(-angle);
+    ctx.fillStyle = '#FFD700';
+    ctx.font = '13px serif';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < 3; i++) {
+      const a = Date.now() / 300 + i * Math.PI * 2 / 3;
+      ctx.fillText('*', Math.cos(a) * 12, -16 + Math.sin(a) * 4);
+    }
+    ctx.restore();
+  }
+
   // Forked tongue
   const tongueOut = Math.sin(Date.now() / 150) * 0.5 + 0.5;
   const tLen = 5 + tongueOut * 6;
@@ -2115,10 +2735,414 @@ function drawSnake(s) {
 }
 
 // ============================================================
+// THROWING BANANAS
+// ============================================================
+
+function throwBanana() {
+  if (bananaAmmo <= 0 || throwCooldown > 0) return;
+  bananaAmmo--;
+  throwCooldown = 20;
+  if (level.type === 'maze') {
+    // Flies in a straight line the way the gibbon is walking
+    projectiles.push({
+      x: gibbon.x, y: gibbon.y,
+      vx: (gibbon.aimX || 1) * 7, vy: (gibbon.aimY || 0) * 7,
+      spin: 0, life: 90, maze: true,
+    });
+  } else {
+    projectiles.push({
+      x: gibbon.x + gibbon.facing * 16, y: gibbon.y - 6,
+      vx: gibbon.facing * 9.5 + gibbon.vx * 0.4, vy: -3.2,
+      spin: 0, life: 160, maze: false,
+    });
+  }
+}
+
+function updateProjectiles() {
+  if (throwCooldown > 0) throwCooldown--;
+  const cs = level.cellSize;
+  for (const b of projectiles) {
+    b.x += b.vx;
+    if (!b.maze) { b.vy += 0.16; }
+    b.y += b.vy;
+    b.spin += 0.45;
+    b.life--;
+
+    if (b.maze) {
+      // Stopped by the jungle walls
+      const c = Math.floor(b.x / cs), r = Math.floor(b.y / cs);
+      if (r < 0 || r >= level.grid.length || c < 0 || c >= level.grid[0].length || level.grid[r][c] === 1) {
+        b.life = 0;
+        continue;
+      }
+      for (const sn of level.snakes) {
+        if (sn.pixelX === undefined || sn.stunned > 0) continue;
+        const dx = b.x - sn.pixelX, dy = b.y - sn.pixelY;
+        if (Math.sqrt(dx*dx + dy*dy) < 26) {
+          sn.stunned = 240; // dizzy for 4 seconds
+          b.life = 0;
+          score += 20;
+          showMessage('Bonk! The snake is dizzy! +20', 80);
+        }
+      }
+    } else {
+      for (const e of level.enemies) {
+        if (!e.alive) continue;
+        const dx = b.x - e.x, dy = b.y - e.y;
+        if (Math.sqrt(dx*dx + dy*dy) < 34) {
+          e.alive = false;
+          b.life = 0;
+          score += 25;
+          showMessage(ANIMAL_BONKED[e.type] || 'Got the jaguar! +25', 90);
+        }
+      }
+      if (b.y > level.worldHeight + 200) b.life = 0;
+    }
+  }
+  projectiles = projectiles.filter(b => b.life > 0);
+}
+
+function drawProjectiles() {
+  for (const b of projectiles) {
+    ctx.save();
+    ctx.translate(b.x - camX, b.y - camY);
+    ctx.rotate(b.spin);
+    ctx.fillStyle = '#FFE135';
+    ctx.beginPath();
+    ctx.moveTo(-8, 6);
+    ctx.quadraticCurveTo(-12, -6, -2, -10);
+    ctx.quadraticCurveTo(6, -12, 9, -5);
+    ctx.quadraticCurveTo(2, -4, -1, 2);
+    ctx.quadraticCurveTo(0, 6, 6, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#8B6914';
+    ctx.beginPath();
+    ctx.arc(9, -6, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ============================================================
+// ANIMAL RUSH - the replay mode. Every level gets at least one animal:
+// a jungle cat on the wide branches, hawks circling over the little perches
+// of the vine levels, and snakes in a maze that had none.
+// ============================================================
+
+function addWildAnimals(lv, index) {
+  if (lv.type === 'maze') {
+    if (lv.snakes.length === 0) {
+      lv.snakes = [
+        {x: 5, y: 4, dir: 0, range: 4, speed: 0.028},
+        {x: 13, y: 9, dir: 0, range: 4, speed: 0.024},
+      ];
+    }
+    return;
+  }
+  if (lv.enemies.length > 0) return; // this one already has its own animals
+
+  // The first and last platforms are the start and the way out - leave them be
+  const middle = lv.platforms.slice(1, -1);
+  if (middle.length === 0) return;
+
+  // A hawk circles well above a branch. Standing on the branch is safe - you
+  // have to watch it and time your jump past. They hunt over the early
+  // branches so one screech never costs you the whole level.
+  const want = Math.min(middle.length, 1 + Math.floor(index / 8));
+  for (let i = 0; i < want; i++) {
+    const p = middle[i];
+    lv.enemies.push({
+      type: 'hawk',
+      x: p.x + p.w / 2,
+      y: p.y - 85,
+      minX: p.x - 90,
+      maxX: p.x + p.w + 90,
+      speed: 1.1 + index * 0.03,
+      alive: true, dir: -1,
+    });
+  }
+}
+
+// ============================================================
+// JUNGLE CATS - jaguars and lions patrol the branches
+// ============================================================
+
+// What each animal shouts when it catches you / when you bonk it
+const ANIMAL_CAUGHT = {
+  lion: 'ROAR! Back to the start!',
+  jaguar: 'The jaguar got you!',
+  hawk: 'SCREECH! The hawk got you!',
+};
+const ANIMAL_BONKED = {
+  lion: 'Got the lion! +25',
+  jaguar: 'Got the jaguar! +25',
+  hawk: 'Got the hawk! +25',
+};
+
+// A hungry hawk, wings beating as it hunts back and forth above the branches
+function drawHawk(e) {
+  const flap = Math.sin(Date.now() / 110 + e.x);
+  ctx.save();
+  ctx.translate(e.x - camX, e.y - camY + flap * 4);
+  ctx.scale(e.dir, 1);
+
+  // Fanned tail
+  ctx.fillStyle = '#6B4A2B';
+  ctx.beginPath();
+  ctx.moveTo(-10, -2); ctx.lineTo(-32, -10); ctx.lineTo(-34, 0); ctx.lineTo(-30, 8); ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#4A3018';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-12, -1); ctx.lineTo(-32, -6); ctx.moveTo(-12, 1); ctx.lineTo(-32, 2);
+  ctx.stroke();
+
+  // Far wing
+  ctx.fillStyle = '#5C3E22';
+  ctx.beginPath();
+  ctx.moveTo(-3, -3);
+  ctx.quadraticCurveTo(-14, -22 - flap * 14, 6, -26 - flap * 16);
+  ctx.quadraticCurveTo(10, -14 - flap * 8, 3, -3);
+  ctx.closePath();
+  ctx.fill();
+
+  // Body
+  ctx.fillStyle = '#7A5330';
+  ctx.beginPath(); ctx.ellipse(0, 0, 16, 11, 0, 0, Math.PI * 2); ctx.fill();
+  // Speckled cream chest
+  ctx.fillStyle = '#F0DCC0';
+  ctx.beginPath(); ctx.ellipse(4, 4, 10, 6.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(110,70,35,0.75)';
+  [[0, 3], [5, 6], [9, 3], [3, 7]].forEach(([sx, sy]) => {
+    ctx.beginPath(); ctx.ellipse(sx, sy, 1.6, 1.1, 0.5, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // Talons tucked under
+  ctx.strokeStyle = '#E8A32A';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(2, 9); ctx.lineTo(5, 13); ctx.moveTo(8, 8); ctx.lineTo(11, 12);
+  ctx.stroke();
+
+  // Near wing - the big one that beats up and down
+  ctx.fillStyle = '#8B5E34';
+  ctx.beginPath();
+  ctx.moveTo(-4, 0);
+  ctx.quadraticCurveTo(-20, -14 - flap * 20, 2, -20 - flap * 24);
+  ctx.quadraticCurveTo(12, -10 - flap * 12, 4, 1);
+  ctx.closePath();
+  ctx.fill();
+  // Feather tips
+  ctx.strokeStyle = '#4A3018';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-2, -4); ctx.quadraticCurveTo(-12, -12 - flap * 14, -1, -18 - flap * 20);
+  ctx.stroke();
+
+  // Head
+  ctx.fillStyle = '#7A5330';
+  ctx.beginPath(); ctx.arc(14, -7, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#F0DCC0';
+  ctx.beginPath(); ctx.ellipse(17, -4, 6, 5, 0, 0, Math.PI * 2); ctx.fill();
+
+  // Hooked beak
+  ctx.fillStyle = '#F5C13B';
+  ctx.beginPath();
+  ctx.moveTo(20, -9);
+  ctx.quadraticCurveTo(30, -7, 26, 0);
+  ctx.quadraticCurveTo(23, -3, 20, -3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#3A2A12';
+  ctx.beginPath(); ctx.arc(22, -8, 1.1, 0, Math.PI * 2); ctx.fill();
+
+  // Fierce eye under a heavy brow
+  ctx.fillStyle = '#FFF6DC';
+  ctx.beginPath(); ctx.arc(17, -10, 3.6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath(); ctx.arc(18, -10, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5C3E22';
+  ctx.beginPath();
+  ctx.moveTo(12, -15); ctx.lineTo(22, -13); ctx.lineTo(13, -11); ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function updateEnemies() {
+  for (const e of level.enemies) {
+    if (!e.alive) continue;
+    e.x += e.dir * (e.speed || 1.4);
+    if (e.x <= e.minX) { e.x = e.minX; e.dir = 1; }
+    if (e.x >= e.maxX) { e.x = e.maxX; e.dir = -1; }
+    const dx = gibbon.x - e.x, dy = gibbon.y - e.y;
+    if (Math.sqrt(dx*dx + dy*dy) < 32) {
+      showMessage(ANIMAL_CAUGHT[e.type] || 'The jaguar got you!', 90);
+      gibbon.reset(level.startX, level.startY);
+    }
+  }
+}
+
+function drawEnemy(e) {
+  if (!e.alive) return;
+  if (e.type === 'hawk') { drawHawk(e); return; }
+  const isLion = e.type === 'lion';
+  const coat = isLion ? '#E8A93C' : '#E08A2A';
+  const dark = isLion ? '#B87820' : '#B86A18';
+  const walk = Math.sin(Date.now() / 140 + e.x) * 0.35;
+  ctx.save();
+  ctx.translate(e.x - camX, e.y - camY);
+  ctx.scale(e.dir, 1);
+
+  // Legs
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  [[-14, walk], [-6, -walk], [10, -walk], [17, walk]].forEach(([lx, a]) => {
+    ctx.save();
+    ctx.translate(lx, 8);
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 15);
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // Tail
+  ctx.strokeStyle = coat;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-21, -2);
+  ctx.quadraticCurveTo(-34, -8 + Math.sin(Date.now() / 300) * 6, -27, -20);
+  ctx.stroke();
+  if (isLion) {
+    ctx.fillStyle = '#8B4513';
+    ctx.beginPath();
+    ctx.arc(-27, -21, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Body
+  ctx.fillStyle = coat;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 24, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (!isLion) {
+    ctx.fillStyle = 'rgba(60,30,10,0.8)';
+    [[-15,-4],[-5,3],[4,-6],[13,2],[-9,6],[1,-9],[10,-2]].forEach(([px, py]) => {
+      ctx.beginPath();
+      ctx.ellipse(px, py, 3.4, 2.8, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Head
+  if (isLion) {
+    ctx.fillStyle = '#8B4513';
+    for (let i = 0; i < 11; i++) {
+      const a = i * Math.PI * 2 / 11;
+      ctx.beginPath();
+      ctx.ellipse(23 + Math.cos(a) * 13, -9 + Math.sin(a) * 13, 7.5, 5.5, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = coat;
+  ctx.beginPath();
+  ctx.arc(23, -9, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ears
+  ctx.fillStyle = dark;
+  ctx.beginPath(); ctx.moveTo(17, -17); ctx.lineTo(19, -25); ctx.lineTo(25, -17); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(27, -17); ctx.lineTo(32, -24); ctx.lineTo(33, -15); ctx.closePath(); ctx.fill();
+
+  // Muzzle and face
+  ctx.fillStyle = '#FFF3DC';
+  ctx.beginPath();
+  ctx.ellipse(29, -5, 6, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(26, -13, 2.1, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(32, -12, 2.1, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5a2a0a';
+  ctx.beginPath(); ctx.arc(31, -7, 2, 0, Math.PI * 2); ctx.fill();
+  // Whiskers
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(32, -4); ctx.lineTo(41, -6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(32, -2); ctx.lineTo(41, -1); ctx.stroke();
+
+  ctx.restore();
+}
+
+// ============================================================
+// SPEED POWER-UPS
+// ============================================================
+
+function powerupPos(u) {
+  if (level.type === 'maze') {
+    const cs = level.cellSize;
+    const offsetX = (VIEW_W - level.grid[0].length * cs) / 2;
+    const offsetY = (750 - level.grid.length * cs) / 2;
+    return { wx: u.x * cs + cs / 2, wy: u.y * cs + cs / 2, sx: u.x * cs + cs / 2 + offsetX, sy: u.y * cs + cs / 2 + offsetY };
+  }
+  return { wx: u.x, wy: u.y, sx: u.x - camX, sy: u.y - camY };
+}
+
+function checkPowerups() {
+  for (const u of level.powerups) {
+    if (u.taken) continue;
+    const pos = powerupPos(u);
+    const dx = gibbon.x - pos.wx, dy = gibbon.y - pos.wy;
+    if (Math.sqrt(dx*dx + dy*dy) < 28) {
+      u.taken = true;
+      speedBoostTimer = SPEED_BOOST_FRAMES;
+      score += 20;
+      showMessage('SPEED BOOST! Zoom zoom!', 90);
+    }
+  }
+}
+
+function drawPowerup(u) {
+  if (u.taken) return;
+  const pos = powerupPos(u);
+  const bob = Math.sin(Date.now() / 260 + u.x) * 5;
+  const pulse = 0.65 + Math.sin(Date.now() / 180) * 0.35;
+  ctx.save();
+  ctx.translate(pos.sx, pos.sy + bob);
+  // Glow
+  ctx.fillStyle = `rgba(90,200,255,${0.22 * pulse})`;
+  ctx.beginPath(); ctx.arc(0, 0, 24, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `rgba(140,225,255,${0.45 * pulse})`;
+  ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
+  // Lightning bolt
+  ctx.fillStyle = '#FFE94A';
+  ctx.strokeStyle = '#B87A00';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(3, -14); ctx.lineTo(-7, 1); ctx.lineTo(-1, 1);
+  ctx.lineTo(-3, 14); ctx.lineTo(8, -2); ctx.lineTo(1, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ============================================================
 // PLATFORM LEVEL UPDATE
 // ============================================================
 
 function updatePlatformLevel() {
+  // Speed power-up makes the gibbon run faster for a while
+  if (speedBoostTimer > 0) speedBoostTimer--;
+  gibbon.speed = speedBoostTimer > 0 ? 5.6 : 3.5;
+
+  // Throw a banana (down arrow, B, or the banana button)
+  if (keys['ArrowDown'] || keys['KeyS'] || keys['KeyB'] || keys['KeyF']) throwBanana();
+
   // ---- VINE SWINGING ----
   if (gibbon.onVine) {
     const v = level.vines[gibbon.vineIndex];
@@ -2142,6 +3166,12 @@ function updatePlatformLevel() {
       // Big fling velocity based on swing
       gibbon.vx = gibbon.vineAngVel * v.length * 1.0;
       gibbon.vy = -Math.abs(gibbon.vineAngVel) * v.length * 0.6 - 4;
+      // Let go while whizzing up over the top and you BLAST OFF into space!
+      if (Math.cos(gibbon.vineAngle) < 0.25 && Math.abs(gibbon.vineAngVel) > 0.05) {
+        gibbon.vy -= 17;
+        showMessage('TO SPACE! 3 2 1 LIFT OFF!', 100);
+      }
+      gibbon.jumpCut = true; // a fling is not a jump, don't cut it short
       gibbon.vineIndex = -1;
       keys['Space'] = false;
     }
@@ -2160,10 +3190,16 @@ function updatePlatformLevel() {
     gibbon.vx *= 0.85;
   }
 
-  // Jump
-  if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && gibbon.onGround) {
+  // Jump - a quick tap is a little hop, holding it down is a full jump
+  const jumpHeld = keys['Space'] || keys['ArrowUp'] || keys['KeyW'];
+  if (jumpHeld && gibbon.onGround) {
     gibbon.vy = gibbon.jumpPower;
     gibbon.onGround = false;
+    gibbon.jumpCut = false;
+  }
+  if (!jumpHeld && !gibbon.onGround && gibbon.vy < 0 && !gibbon.jumpCut) {
+    gibbon.vy *= 0.42; // let go early and you stop rising
+    gibbon.jumpCut = true;
   }
 
   // Gravity
@@ -2237,10 +3273,13 @@ function updatePlatformLevelAfterMove() {
       if (Math.sqrt(dx*dx + dy*dy) < 25) {
         b.collected = true;
         score += 10;
-        showMessage('+10!');
+        bananaAmmo++;
+        showMessage('+10! Banana to throw!');
       }
     }
   }
+
+  checkPowerups();
 
   // Fall off screen = restart level
   if (gibbon.y > level.worldHeight + 100) {
@@ -2259,14 +3298,21 @@ function updatePlatformLevelAfterMove() {
     completeLevel();
   }
 
-  // Camera - follows gibbon smoothly, faster when airborne
-  const camSpeed = gibbon.onGround ? 0.08 : 0.15;
-  camX += (gibbon.x - 500 - camX) * camSpeed;
-  camY += (gibbon.y - 350 - camY) * camSpeed;
+  // Camera - follows the gibbon at all times, however fast he moves
+  const camSpeed = gibbon.onGround ? 0.12 : 0.2;
+  camX += (gibbon.x - VIEW_W / 2 - camX) * camSpeed;
+  camY += (gibbon.y - 380 - camY) * camSpeed;
+  const maxCamX = Math.max(0, level.worldWidth - VIEW_W);
+  if (camX > maxCamX) camX = maxCamX;
   if (camX < 0) camX = 0;
-  if (camX > level.worldWidth - 1000) camX = level.worldWidth - 1000;
-  // Allow camera to scroll up when gibbon is high
+  // Camera can climb as high as the gibbon flies, but never below the ground
   if (camY > 0) camY = 0;
+  // Safety net: even on a huge fling he can never leave the picture
+  const mX = 150, mTop = 130, mBot = 150;
+  if (gibbon.x - camX < mX) camX = Math.max(0, gibbon.x - mX);
+  if (gibbon.x - camX > VIEW_W - mX) camX = Math.min(maxCamX, gibbon.x - (VIEW_W - mX));
+  if (gibbon.y - camY < mTop) camY = gibbon.y - mTop;
+  if (gibbon.y - camY > 750 - mBot) camY = Math.min(0, gibbon.y - (750 - mBot));
 }
 
 // ============================================================
@@ -2275,11 +3321,14 @@ function updatePlatformLevelAfterMove() {
 
 function updateMazeLevel() {
   const cs = level.cellSize;
-  const offsetX = (1000 - level.grid[0].length * cs) / 2;
+  const offsetX = (VIEW_W - level.grid[0].length * cs) / 2;
   const offsetY = (750 - level.grid.length * cs) / 2;
 
+  if (speedBoostTimer > 0) speedBoostTimer--;
+  if (keys['KeyB'] || keys['KeyF'] || keys['Space']) throwBanana();
+
   let moveX = 0, moveY = 0;
-  const mSpeed = 3;
+  const mSpeed = speedBoostTimer > 0 ? 5 : 3;
   if (keys['ArrowLeft'] || keys['KeyA']) { moveX = -mSpeed; gibbon.facing = -1; }
   if (keys['ArrowRight'] || keys['KeyD']) { moveX = mSpeed; gibbon.facing = 1; }
   if (keys['ArrowUp'] || keys['KeyW']) { moveY = -mSpeed; }
@@ -2287,6 +3336,12 @@ function updateMazeLevel() {
 
   gibbon.vx = moveX;
   gibbon.vy = moveY;
+  // Remember which way he is walking so thrown bananas fly that way
+  if (moveX !== 0 || moveY !== 0) {
+    const len = Math.sqrt(moveX*moveX + moveY*moveY);
+    gibbon.aimX = moveX / len;
+    gibbon.aimY = moveY / len;
+  }
 
   const half = 10; // small hitbox so gibbon moves smoothly through corridors
 
@@ -2398,10 +3453,13 @@ function updateMazeLevel() {
       if (Math.sqrt(fdx*fdx + fdy*fdy) < 22) {
         f.collected = true;
         score += 15;
+        bananaAmmo++;
         showMessage('+15!');
       }
     }
   }
+
+  checkPowerups();
 
   // Snake collision (use pixel positions directly)
   for (const s of level.snakes) {
@@ -2430,6 +3488,9 @@ function updateMazeLevel() {
 function completeLevel() {
   currentLevel++;
   if (currentLevel >= levels.length) {
+    const wasLocked = !rainbowUnlocked;
+    unlockRainbow();
+    justUnlocked = wasLocked;
     gameState = 'gameWin';
   } else {
     gameState = 'levelComplete';
@@ -2437,13 +3498,15 @@ function completeLevel() {
   }
 }
 
-function showMessage(text) {
+function showMessage(text, frames) {
   messageText = text;
-  messageTimer = 60;
+  messageMax = frames || 60;
+  messageTimer = messageMax;
 }
 
 function startGame() {
   score = 0;
+  bananaAmmo = 0;
   currentLevel = 0;
   loadLevel(0);
   gameState = 'playing';
@@ -2452,6 +3515,124 @@ function startGame() {
 // ============================================================
 // TITLE SCREEN
 // ============================================================
+
+// The menu screens are drawn 1000 wide and centred, so they look the
+// same on every shape of screen. Backgrounds are painted wider than
+// that so the edges are never blank.
+function withUiFrame(fn) {
+  ctx.save();
+  ctx.translate((VIEW_W - 1000) / 2, 0);
+  fn();
+  ctx.restore();
+}
+
+// ---- The gibbon picker on the title screen -----------------------------
+// Three cards in a row. The third stays a mystery until you beat the game.
+const CARD_W = 104, CARD_H = 64, CARD_GAP = 12, CARD_Y = 424;
+const ARROW_Y = 456, ARROW_R = 26, ARROW_LX = 300, ARROW_RX = 700;
+const MODE_BOX = { x: 320, y: 498, w: 360, h: 32 };
+
+function styleCardRect(i) {
+  const total = 3 * CARD_W + 2 * CARD_GAP;
+  return { x: 500 - total / 2 + i * (CARD_W + CARD_GAP), y: CARD_Y, w: CARD_W, h: CARD_H };
+}
+function inRect(p, r) {
+  return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+}
+function stepStyle(d) {
+  const order = styleOrder();
+  let idx = order.indexOf(gibbonStyle);
+  if (idx < 0) idx = 0;
+  gibbonStyle = order[(idx + d + order.length) % order.length];
+}
+
+// The two big buttons on the you-won screen
+function winButtonRect(i) {
+  return i === 0 ? { x: 110, y: 596, w: 360, h: 76 } : { x: 530, y: 596, w: 360, h: 76 };
+}
+
+// Where did that tap land, in the 1000-wide menu frame?
+function menuPoint(e) {
+  const rect = canvas.getBoundingClientRect();
+  const t = (e.touches && e.touches[0]) ? e.touches[0] : e;
+  return {
+    x: (t.clientX - rect.left) * (canvas.width / rect.width) - (VIEW_W - 1000) / 2,
+    y: (t.clientY - rect.top) * (canvas.height / rect.height),
+  };
+}
+
+// Taps on the menu buttons. Returns true if a button used the tap up, so a
+// tap on an arrow does not also start the game.
+function menuTap(p) {
+  if (gameState === 'title') {
+    if (Math.hypot(p.x - ARROW_LX, p.y - ARROW_Y) < ARROW_R + 8) { stepStyle(-1); return true; }
+    if (Math.hypot(p.x - ARROW_RX, p.y - ARROW_Y) < ARROW_R + 8) { stepStyle(1); return true; }
+    for (let i = 0; i < ALL_STYLES.length; i++) {
+      if (inRect(p, styleCardRect(i))) {
+        if (styleOrder().includes(ALL_STYLES[i])) gibbonStyle = ALL_STYLES[i];
+        return true;
+      }
+    }
+    if (rainbowUnlocked && inRect(p, MODE_BOX)) { animalMode = !animalMode; return true; }
+    return false;
+  }
+  if (gameState === 'gameWin') {
+    if (inRect(p, winButtonRect(1))) { animalMode = true; leaveWinScreen(); return true; }
+    if (inRect(p, winButtonRect(0))) { animalMode = false; leaveWinScreen(); return true; }
+  }
+  return false;
+}
+
+function leaveWinScreen() {
+  gameState = 'title';
+  justUnlocked = false;
+  keys['Space'] = false;
+  keys['KeyB'] = false;
+}
+
+// A little gibbon face for the picker cards
+function drawStyleHead(style, cx, cy, r, locked) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (locked) {
+    ctx.fillStyle = '#2b2b3d';
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 22px "Comic Sans MS", cursive, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('?', 0, 8);
+    ctx.restore();
+    return;
+  }
+  const skin = skinFor(style);
+  ctx.fillStyle = skin.fur;
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = skin.light;
+  ctx.beginPath(); ctx.ellipse(0, 2, r * 0.62, r * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(-r * 0.26, -r * 0.1, r * 0.12, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(r * 0.26, -r * 0.1, r * 0.12, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = skin.dark;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(0, r * 0.18, r * 0.3, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  if (style === 'girl') {
+    ctx.fillStyle = '#FF5C8A';
+    ctx.beginPath(); ctx.ellipse(-r * 0.75, -r * 0.72, r * 0.3, r * 0.22, -0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-r * 0.24, -r * 0.86, r * 0.3, r * 0.22, 0.5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (style === 'rainbow') {
+    const tw = Date.now() / 200;
+    ctx.fillStyle = '#fff';
+    for (let i = 0; i < 3; i++) {
+      const a = tw + i * 2.1;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * (r + 5), Math.sin(a) * (r + 5), 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 
 function drawTitle() {
   // Sky background with sunset colors
@@ -2462,7 +3643,7 @@ function drawTitle() {
   sky.addColorStop(0.7, '#87CEEB');
   sky.addColorStop(1, '#2a7a2a');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, 1000, 750);
+  ctx.fillRect(-400, 0, 1800, 750);
 
   // Sun
   ctx.fillStyle = '#FFE066';
@@ -2477,25 +3658,25 @@ function drawTitle() {
   // Distant mountains/hills
   ctx.fillStyle = '#1a6a2a';
   ctx.beginPath();
-  ctx.moveTo(0, 550);
+  ctx.moveTo(-400, 550);
   ctx.quadraticCurveTo(150, 420, 300, 500);
   ctx.quadraticCurveTo(450, 400, 550, 480);
   ctx.quadraticCurveTo(700, 380, 850, 460);
-  ctx.quadraticCurveTo(950, 420, 1000, 480);
-  ctx.lineTo(1000, 750);
-  ctx.lineTo(0, 750);
+  ctx.quadraticCurveTo(950, 420, 1400, 480);
+  ctx.lineTo(1400, 750);
+  ctx.lineTo(-400, 750);
   ctx.closePath();
   ctx.fill();
 
   // Jungle floor
   ctx.fillStyle = '#0d4a12';
   ctx.beginPath();
-  ctx.moveTo(0, 580);
+  ctx.moveTo(-400, 580);
   ctx.quadraticCurveTo(200, 550, 400, 570);
   ctx.quadraticCurveTo(600, 540, 800, 560);
-  ctx.quadraticCurveTo(900, 550, 1000, 560);
-  ctx.lineTo(1000, 750);
-  ctx.lineTo(0, 750);
+  ctx.quadraticCurveTo(900, 550, 1400, 560);
+  ctx.lineTo(1400, 750);
+  ctx.lineTo(-400, 750);
   ctx.closePath();
   ctx.fill();
 
@@ -2519,12 +3700,15 @@ function drawTitle() {
   titleTree(620, 560, 190, 12);
   titleTree(780, 565, 210, 14);
   titleTree(920, 555, 230, 16);
+  titleTree(-60, 585, 205, 15);
+  titleTree(1075, 570, 200, 14);
+  titleTree(1240, 585, 225, 16);
 
 
   // Tropical leaves hanging from top
   const leafColors = ['#1a8a2a','#2aaa3a','#3a9a3a','#1a7a1a'];
-  for (let i = 0; i < 12; i++) {
-    ctx.fillStyle = leafColors[i % leafColors.length];
+  for (let i = -5; i < 17; i++) {
+    ctx.fillStyle = leafColors[((i % 4) + 4) % 4];
     ctx.beginPath();
     const lx = i * 90 + 20;
     ctx.ellipse(lx, 15, 45, 22, 0.3 + i * 0.15, 0, Math.PI * 2);
@@ -2569,7 +3753,7 @@ function drawTitle() {
   // A butterfly
   ctx.save();
   const bTime = Date.now() / 500;
-  ctx.translate(700 + Math.sin(bTime) * 30, 450 + Math.cos(bTime * 0.7) * 20);
+  ctx.translate(845 + Math.sin(bTime) * 28, 355 + Math.cos(bTime * 0.7) * 20);
   const wingFlap = Math.sin(Date.now() / 80) * 0.4;
   ctx.fillStyle = '#FF69B4';
   ctx.beginPath(); ctx.ellipse(-6, 0, 6 * Math.abs(Math.cos(wingFlap)), 8, 0, 0, Math.PI*2); ctx.fill();
@@ -2623,20 +3807,96 @@ function drawTitle() {
   ctx.textAlign = 'center';
   ctx.fillText('Hello! Nice to meet you!', 640, 286);
 
+  // ---- Choose your gibbon -------------------------------------------
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 17px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = 4;
+  ctx.strokeText('Choose your gibbon', 500, 414);
+  ctx.fillText('Choose your gibbon', 500, 414);
+
+  // The three cards
+  for (let i = 0; i < ALL_STYLES.length; i++) {
+    const style = ALL_STYLES[i];
+    const locked = !styleOrder().includes(style);
+    const chosen = style === gibbonStyle;
+    const r = styleCardRect(i);
+    ctx.fillStyle = chosen ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.45)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = chosen ? '#FFD700' : 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = chosen ? 4 : 2;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    drawStyleHead(style, r.x + r.w / 2, r.y + 24, 16, locked);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px "Comic Sans MS", cursive, sans-serif';
+    ctx.fillStyle = locked ? '#FFE9A8' : (chosen ? '#FFD700' : '#fff');
+    ctx.fillText(locked ? '??? Secret' : STYLE_NAMES[style].replace(' Gibbon', ''), r.x + r.w / 2, r.y + 55);
+  }
+
+  // Big arrows either side - tap them or press LEFT / RIGHT
+  [[ARROW_LX, '◀'], [ARROW_RX, '▶']].forEach(([ax, glyph]) => {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath(); ctx.arc(ax, ARROW_Y, ARROW_R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#FFD700';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 24px "Comic Sans MS", cursive, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(glyph, ax, ARROW_Y + 9);
+  });
+
+  // Once you have beaten the game you can switch on Animal Rush
+  if (rainbowUnlocked) {
+    ctx.fillStyle = animalMode ? 'rgba(180,30,30,0.8)' : 'rgba(0,0,0,0.5)';
+    ctx.fillRect(MODE_BOX.x, MODE_BOX.y, MODE_BOX.w, MODE_BOX.h);
+    ctx.strokeStyle = animalMode ? '#FFD700' : 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = animalMode ? 3 : 2;
+    ctx.strokeRect(MODE_BOX.x, MODE_BOX.y, MODE_BOX.w, MODE_BOX.h);
+    ctx.fillStyle = animalMode ? '#FFD700' : '#fff';
+    ctx.font = 'bold 17px "Comic Sans MS", cursive, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ANIMAL RUSH: ' + (animalMode ? 'ON' : 'OFF') + '   (M)', 500, MODE_BOX.y + 22);
+  }
+
   // Instructions
   ctx.fillStyle = '#fff';
   ctx.font = '22px "Comic Sans MS", cursive, sans-serif';
-  ctx.fillText('Press SPACE or Tap to Play!', 500, 470);
+  ctx.textAlign = 'center';
+  ctx.fillText('Press SPACE or Tap to Play!', 500, 562);
 
   ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
   ctx.fillStyle = '#cfc';
-  ctx.fillText('Arrow Keys / WASD to move  •  Space to jump', 500, 520);
+  ctx.fillText('Arrow Keys / WASD to move  •  Space to jump', 500, 590);
 
   // Blinking prompt
   if (Math.sin(Date.now() / 400) > 0) {
     ctx.fillStyle = '#FFD700';
     ctx.font = '18px "Comic Sans MS", cursive, sans-serif';
-    ctx.fillText('▼ ▼ ▼', 500, 555);
+    ctx.fillText('▼ ▼ ▼', 500, 618);
+  }
+
+  // Version stamp - so you can tell at a glance whether an iPad has the
+  // newest game or is still showing an old cached copy.
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.font = 'bold 15px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(GAME_VERSION, 968, 726);
+  ctx.textAlign = 'center';
+
+  // Left and right step through the gibbons you have unlocked
+  if (styleHold > 0) styleHold--;
+  const back = keys['ArrowLeft'] || keys['KeyA'];
+  const fwd = keys['ArrowRight'] || keys['KeyD'];
+  const mode = keys['KeyM'];
+  if ((back || fwd || mode) && styleHold === 0) {
+    if (mode) {
+      if (rainbowUnlocked) animalMode = !animalMode;
+    } else {
+      stepStyle(fwd ? 1 : -1);
+    }
+    styleHold = 14;
   }
 
   if (keys['Space']) {
@@ -2650,7 +3910,7 @@ function drawTitle() {
 
 function drawLevelComplete() {
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.fillRect(0, 0, 1000, 750);
+  ctx.fillRect(-400, 0, 1800, 750);
 
   ctx.fillStyle = '#FFD700';
   ctx.font = 'bold 42px "Comic Sans MS", cursive, sans-serif';
@@ -2679,41 +3939,91 @@ function drawGameWin() {
   grd.addColorStop(0, '#1a0a4e');
   grd.addColorStop(1, '#4a1a7e');
   ctx.fillStyle = grd;
-  ctx.fillRect(0, 0, 1000, 750);
+  ctx.fillRect(-400, 0, 1800, 750);
 
   // Confetti
   const t = Date.now() / 100;
-  for (let i = 0; i < 30; i++) {
-    const cx = (i * 73 + t * 2) % 1000;
+  for (let i = 0; i < 40; i++) {
+    const cx = (i * 73 + t * 2) % 1800 - 400;
     const cy = (i * 47 + t * 3) % 750;
     ctx.fillStyle = ['#f44','#4f4','#44f','#ff4','#f4f','#4ff'][i % 6];
     ctx.fillRect(cx, cy, 6, 6);
   }
 
-  ctx.fillStyle = '#FFD700';
-  ctx.font = 'bold 48px "Comic Sans MS", cursive, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('YOU WIN!', 500, 200);
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 42px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText('YOU BEAT THE WHOLE GAME!', 500, 105);
 
   ctx.fillStyle = '#fff';
-  ctx.font = '28px "Comic Sans MS", cursive, sans-serif';
-  ctx.fillText(`Final Score: ${score}`, 500, 280);
+  ctx.font = '24px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(`All ${levels.length} levels, bonus and all`, 500, 145);
+  ctx.fillStyle = '#FFE135';
+  ctx.font = 'bold 30px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(`Final Score: ${score}`, 500, 190);
 
-  // Draw happy gibbon
-  gibbon.x = 500; gibbon.y = 400;
+  // The unlock banner
+  const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 300);
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(120, 225, 760, 300);
+  ctx.strokeStyle = `rgba(255,215,0,${0.45 + pulse * 0.55})`;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(120, 225, 760, 300);
+
+  ctx.fillStyle = '#FFD700';
+  ctx.font = 'bold 34px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(justUnlocked ? 'NEW SKIN UNLOCKED!' : 'SECRET SKIN UNLOCKED', 500, 275);
+
+  // Show off the rainbow gibbon
+  const remember = gibbonStyle;
+  gibbonStyle = 'rainbow';
+  gibbon.x = 500; gibbon.y = 375;
   gibbon.vx = 3; gibbon.onGround = true;
   gibbon.walkFrame += 0.15;
   gibbon.armAngle = Math.sin(gibbon.walkFrame * 3) * 0.8;
   gibbon.facing = 1;
+  gibbon.onVine = false;
   gibbon.draw(0, 0);
+  gibbonStyle = remember;
 
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 28px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText('The Rainbow Gibbon', 500, 450);
   ctx.fillStyle = '#cfc';
-  ctx.font = '20px "Comic Sans MS", cursive, sans-serif';
-  ctx.fillText('The gibbon is home safe! Press SPACE or Tap to play again', 500, 520);
+  ctx.font = '19px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText('Pick it on the title screen - it is yours forever now', 500, 485);
 
-  if (keys['Space']) {
-    gameState = 'title';
-    keys['Space'] = false;
+  ctx.fillStyle = '#fff';
+  ctx.font = '21px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText('The gibbon is home safe! What next?', 500, 570);
+
+  // Two ways to go round again
+  const buttons = [
+    { title: 'Play Again', sub: 'SPACE or tap anywhere', fill: 'rgba(255,255,255,0.14)', edge: '#fff', text: '#fff' },
+    { title: 'ANIMAL RUSH!', sub: 'press B - an animal in EVERY level', fill: 'rgba(200,40,40,0.55)', edge: '#FFD700', text: '#FFD700' },
+  ];
+  buttons.forEach((b, i) => {
+    const r = winButtonRect(i);
+    ctx.fillStyle = b.fill;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = b.edge;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = b.text;
+    ctx.font = 'bold 26px "Comic Sans MS", cursive, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(b.title, r.x + r.w / 2, r.y + 34);
+    ctx.fillStyle = '#eee';
+    ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
+    ctx.fillText(b.sub, r.x + r.w / 2, r.y + 60);
+  });
+
+  if (keys['KeyB'] || keys['KeyF']) {
+    animalMode = true;
+    leaveWinScreen();
+  } else if (keys['Space']) {
+    animalMode = false;
+    leaveWinScreen();
   }
 }
 
@@ -2722,31 +4032,67 @@ function drawGameWin() {
 // ============================================================
 
 function drawHUD() {
-  // Score
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillRect(10, 10, 160, 40);
+  // Score - big and easy to read
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(12, 12, 250, 54);
   ctx.fillStyle = '#FFD700';
-  ctx.font = 'bold 22px "Comic Sans MS", cursive, sans-serif';
+  ctx.font = 'bold 30px "Comic Sans MS", cursive, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`Score: ${score}`, 22, 38);
+  ctx.fillText(`Score: ${score}`, 26, 52);
 
-  // Level name
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillRect(820, 10, 170, 40);
+  // Bananas you are carrying
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(272, 12, 150, 54);
+  ctx.fillStyle = bananaAmmo > 0 ? '#FFE135' : '#8f8f7f';
+  ctx.font = 'bold 28px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(`\u{1F34C} x ${bananaAmmo}`, 288, 52);
+
+  // Speed boost bar
+  if (speedBoostTimer > 0) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(12, 72, 250, 28);
+    ctx.fillStyle = '#4FC3F7';
+    ctx.fillRect(16, 76, (250 - 8) * (speedBoostTimer / SPEED_BOOST_FRAMES), 20);
+    ctx.fillStyle = '#04304a';
+    ctx.font = 'bold 18px "Comic Sans MS", cursive, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SPEED BOOST!', 137, 92);
+    ctx.textAlign = 'left';
+  }
+
+  // Level name and number - kept on the left with the score and bananas
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(432, 12, 250, 54);
   ctx.fillStyle = '#fff';
-  ctx.font = '16px "Comic Sans MS", cursive, sans-serif';
-  ctx.textAlign = 'right';
-  ctx.fillText(`${level.name}`, 980, 28);
-  ctx.fillText(`Level ${currentLevel < 20 ? currentLevel + 1 : 'BONUS'}/${20}`, 980, 46);
+  ctx.font = 'bold 26px "Comic Sans MS", cursive, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${level.name}`, 446, 38);
+  ctx.fillStyle = '#cfc';
+  ctx.font = '20px "Comic Sans MS", cursive, sans-serif';
+  ctx.fillText(`${currentLevel + 1} of ${levels.length}`, 446, 60);
+
+  // Animal Rush badge
+  if (animalMode) {
+    ctx.fillStyle = 'rgba(150,20,20,0.75)';
+    ctx.fillRect(692, 12, 210, 54);
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 24px "Comic Sans MS", cursive, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('ANIMAL RUSH', 706, 47);
+  }
 
   // Floating message
   if (messageTimer > 0) {
     messageTimer--;
-    ctx.globalAlpha = messageTimer / 60;
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 28px "Comic Sans MS", cursive, sans-serif';
+    ctx.globalAlpha = Math.min(1, messageTimer / 60);
+    ctx.font = 'bold 34px "Comic Sans MS", cursive, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(messageText, 500, 100 - (60 - messageTimer));
+    const my = 130 - Math.max(0, 60 - messageTimer);
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.lineWidth = 6;
+    ctx.strokeText(messageText, VIEW_W / 2, my);
+    ctx.fillStyle = '#FFD700';
+    ctx.fillText(messageText, VIEW_W / 2, my);
     ctx.globalAlpha = 1;
   }
 }
@@ -2756,39 +4102,52 @@ function drawHUD() {
 // ============================================================
 
 function gameLoop() {
-  ctx.clearRect(0, 0, 1000, 750);
+  ctx.clearRect(0, 0, VIEW_W, 750);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(0, 0, 1000, 750);
+  ctx.rect(0, 0, VIEW_W, 750);
   ctx.clip();
 
   if (gameState === 'title') {
-    drawTitle();
+    withUiFrame(drawTitle);
   } else if (gameState === 'playing') {
     if (level.type === 'platform') {
       updatePlatformLevel();
+      updateEnemies();
+      updateProjectiles();
       drawBackground();
       drawClouds();
       // Draw trees behind
       for (const t of level.trees) drawTree(t.x, t.y, t.h);
       // Draw platforms
       for (const p of level.platforms) drawPlatform(p);
+      // Draw the cheerful flowers
+      for (const f of level.flowers) drawFlower(f);
       // Draw vines (behind gibbon)
       for (let i = 0; i < level.vines.length; i++) drawVine(level.vines[i], i);
-      // Draw bananas
+      // Draw power-ups and bananas
+      for (const u of level.powerups) drawPowerup(u);
       for (const b of level.bananas) drawBanana(b);
+      // Draw the jungle cats
+      for (const e of level.enemies) drawEnemy(e);
       // Draw exit
       drawExitPortal(level.exitX, level.exitY);
+      // Draw thrown bananas
+      drawProjectiles();
       // Draw gibbon
       gibbon.draw(camX, camY);
     } else if (level.type === 'maze') {
       updateMazeLevel();
+      updateProjectiles();
       drawBackground();
       drawMaze();
-      // Draw fruits
+      // Draw fruits and power-ups
       for (const f of level.fruits) drawMazeFruit(f);
+      for (const u of level.powerups) drawPowerup(u);
       // Draw snakes
       for (const s of level.snakes) drawSnake(s);
+      // Draw thrown bananas
+      drawProjectiles();
       // Draw gibbon
       gibbon.draw(camX, camY);
     }
@@ -2804,9 +4163,9 @@ function gameLoop() {
       drawBackground();
       drawMaze();
     }
-    drawLevelComplete();
+    withUiFrame(drawLevelComplete);
   } else if (gameState === 'gameWin') {
-    drawGameWin();
+    withUiFrame(drawGameWin);
   }
 
   ctx.restore();
