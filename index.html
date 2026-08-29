@@ -179,7 +179,7 @@ let gameState = 'title'; // title, playing, levelComplete, gameWin, gameOver
 
 // Bumped every time the game changes, and shown in the corner of the title
 // screen so you can check an iPad is running the newest version.
-const GAME_VERSION = 'v9';
+const GAME_VERSION = 'v10';
 
 // Gibbons to play as - picked on the title screen with the arrow buttons.
 // The rainbow one stays secret until you beat every level.
@@ -948,40 +948,43 @@ const levels = [
   createPlatformLevel({
     name: "Level 7",
     startX: 60, startY: 470,
-    exitX: 2640, exitY: 180,
-    worldWidth: 2680,
+    exitX: 2700, exitY: 260,
+    worldWidth: 2880,
+    // First proper vine level, so keep it kind. Every gap is the same width and
+    // has two vines over it: the near one to catch as you run off the ledge, the
+    // far one to swing you up onto the next branch.
     platforms: [
-      {x:0, y:550, w:100, h:22},
-      {x:520, y:400, w:180, h:14},
-      {x:1000, y:320, w:180, h:14},
-      {x:1480, y:260, w:180, h:14},
-      {x:1960, y:220, w:180, h:14},
-      {x:2440, y:220, w:200, h:22},
+      {x:0, y:550, w:160, h:22},
+      {x:480, y:470, w:200, h:16},
+      {x:1000, y:410, w:200, h:16},
+      {x:1520, y:360, w:200, h:16},
+      {x:2040, y:320, w:200, h:16},
+      {x:2560, y:300, w:220, h:22},
     ],
     bananas: [
-      {x:538, y:360},
-      {x:1498, y:220},
-      {x:2500, y:180},
+      {x:520, y:430},
+      {x:1560, y:320},
+      {x:2620, y:260},
     ],
     vines: [
-      {x:240, topY:300, length:160},
-      {x:380, topY:300, length:160},
-      {x:800, topY:150, length:160},
-      {x:900, topY:150, length:160},
-      {x:1280, topY:70, length:160},
-      {x:1380, topY:70, length:160},
-      {x:1760, topY:10, length:170},
-      {x:1860, topY:10, length:170},
-      {x:2240, topY:0, length:150},
-      {x:2340, topY:0, length:150},
+      {x:240, topY:410, length:160},
+      {x:360, topY:370, length:160},
+      {x:760, topY:330, length:160},
+      {x:880, topY:310, length:160},
+      {x:1280, topY:270, length:160},
+      {x:1400, topY:260, length:160},
+      {x:1800, topY:220, length:160},
+      {x:1920, topY:220, length:160},
+      {x:2320, topY:180, length:160},
+      {x:2440, topY:200, length:160},
     ],
     trees: [
-      {x:26, y:550, h:150},
-      {x:538, y:400, h:110},
-      {x:2500, y:220, h:120},
+      {x:30, y:550, h:150},
+      {x:520, y:470, h:110},
+      {x:2620, y:300, h:120},
     ],
     powerups: [
-      {x:1495, y:215},
+      {x:1560, y:315},
     ],
   }),
 
@@ -3139,7 +3142,7 @@ function updateEnemies() {
 
 // An ordinary vine can only fling you this fast. Gold vines have no limit,
 // which is what lets them blast you off the top of the screen.
-const CALM_VINE_SPIN = 0.16;
+const CALM_VINE_SPIN = 0.06;
 
 // Pick the two gold "to space" vines, spread out across the level so there is
 // one early on and one near the end.
@@ -3487,6 +3490,11 @@ function updatePlatformLevel() {
     // Player can push the swing hard with left/right
     if (keys['ArrowLeft'] || keys['KeyA']) { gibbon.vineAngVel -= 0.004; gibbon.facing = -1; }
     if (keys['ArrowRight'] || keys['KeyD']) { gibbon.vineAngVel += 0.004; gibbon.facing = 1; }
+    // A green vine will only swing so fast, however hard you pump it, so it
+    // can never whip you round the top. Only gold vines do that.
+    if (!v.space) {
+      gibbon.vineAngVel = Math.max(-CALM_VINE_SPIN, Math.min(CALM_VINE_SPIN, gibbon.vineAngVel));
+    }
     gibbon.vineAngle += gibbon.vineAngVel;
     // No clamping! Let it go full 360!
 
@@ -3497,10 +3505,8 @@ function updatePlatformLevel() {
     // Let go with Space or jump
     if (keys['Space'] || keys['ArrowUp'] || keys['KeyW']) {
       gibbon.onVine = false;
-      // A green vine keeps the swing gentle no matter how hard you pump it.
-      // A gold vine lets the whole thing loose.
-      const spin = v.space ? gibbon.vineAngVel
-        : Math.max(-CALM_VINE_SPIN, Math.min(CALM_VINE_SPIN, gibbon.vineAngVel));
+      // Green vines are already kept gentle by the swing limit above.
+      const spin = gibbon.vineAngVel;
       gibbon.vx = spin * v.length * 1.0;
       gibbon.vy = -Math.abs(spin) * v.length * 0.6 - 4;
       // Let go of a GOLD vine while whizzing over the top and you BLAST OFF!
